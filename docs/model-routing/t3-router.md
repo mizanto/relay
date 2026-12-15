@@ -17,7 +17,7 @@ Draft for review • December 15, 2026 • [Architecture](README.md) · [Routing
 
 ## T3 behavior that shapes the design
 
-These findings extend [the T3 research](t3.md). They come from reading the code at the same [pinned revision](https://github.com/pingdotgg/t3code/tree/d935d28541c675ff3f28fe69c7f2470c747eb767). None has been tested on the installed 0.1.16 server.
+These findings extend [the T3 research](t3.md). They come from reading the code at the same [pinned revision](https://github.com/pingdotgg/t3code/tree/d935d28541c675ff3f28fe69c7f2470c747eb767). The catalog findings were checked against the live 0.1.16 server on December 15, 2026, as described in [Live findings](#live-findings). The delegation findings haven't been tested.
 
 | Finding | Design consequence |
 |---|---|
@@ -74,8 +74,8 @@ The first release supports OpenAI and Anthropic. Three choices keep the core ope
 
 ```ts
 const drivers = {
-  codex: { effort: "reasoningEffort", standardSpeed: { serviceTier: "default" } },
-  claudeAgent: { effort: "effort", standardSpeed: { fastMode: false } },
+  codex: { provider: "openai", effort: "reasoningEffort", speed: { option: "serviceTier", standard: "default" } },
+  claudeAgent: { provider: "anthropic", effort: "effort", speed: { option: "fastMode", standard: false } },
 };
 ```
 
@@ -131,7 +131,7 @@ The agent runs `relay route --json` and passes the request on stdin. The request
 }
 ```
 
-The agent adds `task` and `title` to `dispatch`, then calls `delegate_task`. Instance IDs in these examples are placeholders. The real values come from the catalog.
+The agent adds `task` and `title` to `dispatch`, then calls `delegate_task`. Instance IDs in these examples are placeholders. The real values come from the catalog. The live server uses `codex` and `claudeAgent`.
 
 In this iteration every would-be delegation is a `manual` decision with the `dry_run` reason. It carries the `dispatch` object and `dispatchPreview: true`. The preview shows exactly what a later delegation would send. It doesn't authorize a launch. Fallback and escalation offers from `relay report` carry the same fields.
 
@@ -361,6 +361,19 @@ The [implementation plan](../plans/2026-12-15-t3-router.md) breaks these steps i
 | 3 | T3 adapter in recommendation-only mode | Live catalog check passes and routes match manual review |
 | 4 | Delegation enabled in a test project | All live checks pass |
 | 5 | User-level instruction and pilot | The 12-task evaluation in [the MVP plan](mvp.md#measuring-impact) is complete |
+
+## Live findings
+
+The recommendation-only adapter was checked on December 15, 2026 against T3 0.1.16, Codex 0.177.3, and Claude Code 2.1.332. The check made no delegation and no model request beyond the parent thread that read the catalog.
+
+- All seven policy models appear with `low`, `medium`, and `high`, and both instances report a complete list. Sol and Terra are present although the bundled manifest lists neither, which confirms that availability must come from the live catalog.
+- The server reports seven other drivers (`cursor`, `opencode`, `antigravity`, `fx`, `kiro`, `muse`, and `pi`). They have no entry in the driver table, so Relay excludes them.
+- The Anthropic instance is `claudeAgent`, not `claude`. Name it that way in `hosts.toml`.
+- Sonnet and Haiku expose no speed option, so their dispatch carries only the effort. The other models expose one, and their dispatch carries the standard value.
+- The real result matched the adapter's schema. No tool or input-format fields appear, so every route that needs them is `unverified`, as designed.
+- The recommendations for five varied tasks matched the policy table, and the user confirmed them.
+
+The details and the comparison are in [T3 live checks](t3-live-checks.md).
 
 ## Later phase: managed launches
 

@@ -138,9 +138,13 @@ test("invalid options wait for a catalog refresh without counting a launch", (t)
   const f = fixture(t);
   assert.equal(f.report(1, 1, "invalid_request").action, "refresh_catalog");
   assert.equal(f.report(2, 1, "started").reason, "report_out_of_order");
+  assert.equal(f.report(2, 1, "catalog_refreshed", { request: f.request }).reason, "catalog_predates_rejection");
+  const refreshed = JSON.parse(readFileSync(f.catalog, "utf8"));
+  writeFileSync(f.catalog, JSON.stringify({ ...refreshed, observedAt: Date.now() }));
   assert.equal(f.report(2, 1, "catalog_refreshed", { request: f.request }).route.source, "primary");
-  assert.equal(f.report(3, 2, "started").action, "wait");
-  assert.equal(f.sql("SELECT count(*) AS total FROM attempts")?.total, 1);
+  assert.deepEqual(f.report(3, 2, "invalid_request"), { action: "stop", reason: "options_rejected" });
+  assert.equal(f.sql("SELECT count(*) AS total FROM attempts")?.total, 0);
+  assert.equal(f.cli(["status"]).slots.length, 0);
 });
 
 test("shared read-only checkout changes invalidate a passing outcome", (t) => {

@@ -69,6 +69,7 @@ export type Lifecycle = {
   policyVersion?: string;
   fingerprint?: GitFingerprint;
   pending?: "invalid_request" | "dispatch_rejected" | "unavailable" | "quality_failure";
+  optionsRejectedAt?: number;
   hold?: "unknown" | "permission_denied";
 };
 

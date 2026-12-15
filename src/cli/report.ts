@@ -116,7 +116,14 @@ function transition(state: State, id: string, lifecycle: Lifecycle, report: Repo
     lifecycle.hold = kind;
     return stop(kind);
   }
-  if (kind === "invalid_request") return refresh(lifecycle, kind, kind);
+  if (kind === "invalid_request") {
+    if (lifecycle.optionsRejectedAt !== undefined) {
+      lifecycle.phase = "closed";
+      return stop("options_rejected");
+    }
+    lifecycle.optionsRejectedAt = Date.now();
+    return refresh(lifecycle, kind, kind);
+  }
   if (kind === "dispatch_rejected") state.recordAttempt(id, report.sequence, "rejected", lifecycle.route);
   if ("until" in report) state.disableProvider(lifecycle.route.provider, report.until);
 
@@ -162,6 +169,13 @@ function processReport(state: State, id: string, report: Report, loadContext: (r
     } catch {
       return stop("report_context_invalid");
     }
+  }
+
+  if (report.kind === "catalog_refreshed" && lifecycle.pending === "invalid_request"
+      && lifecycle.optionsRejectedAt !== undefined
+      && (context?.catalog?.observedAt ?? 0) <= lifecycle.optionsRejectedAt) {
+    return { action: "refresh_catalog", reason: context?.catalog ? "catalog_predates_rejection" : "catalog_missing",
+      attempt: lifecycle.attempt };
   }
 
   const result = transition(state, id, lifecycle, report, slot.path, context);

@@ -188,7 +188,7 @@ Retry and catalog refresh reports carry the original routing `request` and take 
 | Event | Response |
 |---|---|
 | T3 returns `model_unavailable` or `provider_unavailable` | Record a rejected dispatch. Continue through fallback after a rejected primary or fallback, or through escalation after a rejected escalation |
-| T3 rejects an option as `invalid_request` | Stop and refresh the catalog. Don't retry with the option removed |
+| T3 rejects an option as `invalid_request` | Allow one catalog refresh per decision. Its observation time must be later than the rejection. Re-offer only the original route and options. A second rejection closes the decision with `options_rejected` |
 | The response to `delegate_task` is lost | Repeat the identical call with the same `clientRequestId` in the same session |
 | A wait times out | The child is still running. Keep the task open |
 | Task is `waiting` | Surface the question or approval. Don't reroute |

@@ -42,6 +42,14 @@ test("generated policies and outcomes never retry a forbidden or previously trie
       if (forbidden) {
         assert.equal(initial.action, "stop");
         assert.equal(initial.route, undefined);
+        const primary = original.tasks.routine_review!.primary;
+        const role = original.roles[primary.role]!;
+        const history: ResolvedRoute[] = [{
+          ...primary, source: "primary", model: role.model, provider: role.provider, instance: role.provider,
+        }];
+        for (const kind of ["quality_failure", "unavailable"] as const) {
+          assert.deepEqual(nextAttempt(context, history, { kind }), { action: "stop", reason: "invalid_policy" });
+        }
         return;
       }
 

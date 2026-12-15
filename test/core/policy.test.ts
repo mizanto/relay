@@ -17,7 +17,7 @@ test("reports invalid references and hard limits with field paths", () => {
       input.tasks.routine_review!.primary = { role: "astra", effort: "high" };
     }],
     ["tasks.routine_review.row", (input) => { input.tasks.routine_review!.row = 21; }],
-    ["roles.sol.model", (input) => { input.roles.sol!.model = input.limits.forbidden_models[0]!; }],
+    ["roles.sonnet.model", (input) => { input.roles.sonnet!.model = "claude-fable-5-2"; }],
     ["tasks.routine_review.fallback.0.role", (input) => {
       input.tasks.routine_review!.fallback = [{ role: "terra", effort: "medium" }];
     }],

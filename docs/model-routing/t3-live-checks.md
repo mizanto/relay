@@ -15,7 +15,18 @@ node /Users/sergeybendak/Documents/projects/relay/dist/cli/main.js check \
   --state-dir "$STATE"
 ```
 
-## Live procedure
+## Scripted procedure
+
+`scripts/live-check.sh` wraps the live procedure below. `prepare` builds the project, runs `relay check`, and prints the one instruction for the T3 thread. After that thread saves `capabilities.json`, `run` imports it (and any `search-<MODEL>.json` files), then prints the models with their efforts and the five recommendations. The files live in `$TMPDIR/relay-live`, or in `$RELAY_LIVE_DIR` if set.
+
+```sh
+/Users/sergeybendak/Documents/projects/relay/scripts/live-check.sh prepare
+/Users/sergeybendak/Documents/projects/relay/scripts/live-check.sh run
+```
+
+## Manual procedure
+
+The script runs these steps.
 
 1. Build and prepare the paths in a shell that has Node 24.
 

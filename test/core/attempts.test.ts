@@ -212,3 +212,22 @@ test("catalog refresh resumes the same escalation without consuming an attempt",
     });
   }
 });
+
+test("an unavailable model stays excluded at every effort, and an unavailable provider at every model", () => {
+  const task = policy.tasks.implement_feature!;
+  const context = { ...base, request: { ...base.request, category: "implement_feature", access: "write" as const } };
+  const primary = attempt(task.primary, "primary");
+  const fallback = attempt(task.fallback[0]!, "fallback");
+  assert.equal(task.escalation[0]?.role, "sol");
+  assert.notEqual(task.escalation[0]?.effort, task.primary.effort);
+
+  // Without a cause, the rejection only covers the same effort, so Sol High stays eligible.
+  assert.equal(nextAttempt(context, [fallback], { kind: "quality_failure" }, [primary]).action, "escalate");
+  const model = nextAttempt(context, [fallback], { kind: "quality_failure" }, [{ ...primary, cause: "model_unavailable" }]);
+  assert.deepEqual(model, { action: "stop", reason: "no_eligible_escalation" });
+  const provider = nextAttempt(context, [fallback], { kind: "quality_failure" }, [{ ...primary, cause: "provider_unavailable" }]);
+  assert.deepEqual(provider, { action: "stop", reason: "no_eligible_escalation" });
+  // Another model of the same provider is not excluded by a model rejection.
+  const other = { ...primary, model: policy.roles.luna!.model, role: "luna" };
+  assert.equal(nextAttempt(context, [fallback], { kind: "quality_failure" }, [{ ...other, cause: "model_unavailable" }]).action, "escalate");
+});

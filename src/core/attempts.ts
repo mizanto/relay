@@ -7,13 +7,16 @@ export type Outcome = {
     | "unavailable" | "quality_failure" | "dispatch_rejected" | "permission_denied" | "cancelled" | "unknown";
 };
 
+/** A rejected dispatch. `model_unavailable` rules out the model at every effort, `provider_unavailable` the provider. */
+export type RejectedRoute = ResolvedRoute & { cause?: "model_unavailable" | "provider_unavailable" };
+
 export type NextAttempt =
   | { action: "close" | "wait" | "stop" | "refresh_catalog"; reason: string; route?: never }
   | { action: "fallback" | "escalate"; reason: string; route: ResolvedRoute };
 
 export function nextAttempt(
   context: RouteContext, attempts: readonly ResolvedRoute[], outcome: Outcome,
-  rejected: readonly ResolvedRoute[] = [],
+  rejected: readonly RejectedRoute[] = [],
 ): NextAttempt {
   const stop = (reason: string): NextAttempt => ({ action: "stop", reason });
   if (attempts.length === 0 && outcome.kind !== "dispatch_rejected") return stop("no_attempt");
@@ -66,8 +69,8 @@ export function nextAttempt(
     if (!role) continue;
     if (attempts.some((attempt) => attempt.model === role.model
         && effortRank[attempt.effort] >= effortRank[spec.effort])) continue;
-    if (rejected.some((route) => route.provider === role.provider && route.model === role.model
-        && route.effort === spec.effort)) continue;
+    if (rejected.some((route) => route.provider === role.provider && (route.cause === "provider_unavailable"
+        || (route.model === role.model && (route.cause === "model_unavailable" || route.effort === spec.effort))))) continue;
 
     const { routes, refresh } = inspectCandidates(
       { ...context, policy: policy.data, request: request.data }, [{ ...spec, source }],

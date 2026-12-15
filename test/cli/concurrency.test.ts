@@ -73,6 +73,18 @@ test("outside Git, case aliases use the same path on case-insensitive volumes", 
   assert.equal((await start(state, alias, "alias", "read").result).action, "stop");
 });
 
+test("a shared task outside Git conflicts with an overlapping Git checkout in either order", async (t) => {
+  const { dir, repo } = fixture(t);
+  for (const [index, [first, second]] of ([[dir, repo], [repo, dir]] as const).entries()) {
+    const state = join(dir, `mixed-${index}`);
+    assert.equal((await start(state, first, "first", "write").result).action, "delegate");
+    const denied = await start(state, second, "second", "write").result;
+    assert.equal(denied.action, "stop");
+    assert.deepEqual(denied.reasons, ["checkout_in_use"]);
+    assert.equal((await start(state, repo, "worktree", "write", false, "worktree").result).action, "delegate");
+  }
+});
+
 test("shared readers and writers conflict in either order", async (t) => {
   const { dir, repo } = fixture(t);
   for (const [first, second] of [["read", "write"], ["write", "read"]] as const) {

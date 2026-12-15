@@ -6,7 +6,7 @@ provider = "openai"
 sign_in = "unknown"
 billing = "unconfirmed"
 
-[t3.instances.claude]
+[t3.instances.claudeAgent]
 provider = "anthropic"
 sign_in = "unknown"
 billing = "unconfirmed"

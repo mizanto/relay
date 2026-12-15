@@ -30,3 +30,11 @@ export function resolveCheckout(project: string): Checkout {
   }
   return { path, id: projectId(path), git };
 }
+
+/** True only when Git confirms that nothing is modified, staged, or untracked (ignored files don't count). */
+export function isCleanCheckout(path: string): boolean {
+  const result = spawnSync("git", ["-C", path, "status", "--porcelain=v1", "-z", "--untracked-files=normal"], {
+    env: gitEnvironment(), timeout: 5000, maxBuffer: 64 * 1024 * 1024,
+  });
+  return !result.error && result.status === 0 && result.stdout.length === 0;
+}

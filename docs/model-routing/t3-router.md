@@ -17,7 +17,7 @@ Draft for review • December 15, 2026 • [Architecture](README.md) · [Routing
 
 ## T3 behavior that shapes the design
 
-These findings extend [the T3 research](t3.md). They come from reading the code at the same [pinned revision](https://github.com/pingdotgg/t3code/tree/d935d28541c675ff3f28fe69c7f2470c747eb767). None has been tested on the installed 0.1.16 server.
+These findings extend [the T3 research](t3.md). They come from reading the code at the same [pinned revision](https://github.com/pingdotgg/t3code/tree/d935d28541c675ff3f28fe69c7f2470c747eb767). The catalog findings were checked against the live 0.1.16 server on December 15, 2026, as described in [Live findings](#live-findings). The delegation findings haven't been tested.
 
 | Finding | Design consequence |
 |---|---|
@@ -74,8 +74,8 @@ The first release supports OpenAI and Anthropic. Three choices keep the core ope
 
 ```ts
 const drivers = {
-  codex: { effort: "reasoningEffort", standardSpeed: { serviceTier: "default" } },
-  claudeAgent: { effort: "effort", standardSpeed: { fastMode: false } },
+  codex: { provider: "openai", effort: "reasoningEffort", speed: { option: "serviceTier", standard: "default" } },
+  claudeAgent: { provider: "anthropic", effort: "effort", speed: { option: "fastMode", standard: false } },
 };
 ```
 
@@ -131,7 +131,14 @@ The agent runs `relay route --json` and passes the request on stdin. The request
 }
 ```
 
-The agent adds `task` and `title` to `dispatch`, then calls `delegate_task`. Instance IDs in these examples are placeholders. The real values come from the catalog.
+The agent adds `task` and `title` to `dispatch`, then calls `delegate_task`. Instance IDs in these examples are placeholders. The real values come from the catalog. The live server uses `codex` and `claudeAgent`.
+
+In this iteration every would-be delegation is a `manual` decision with the `dry_run` reason. It carries the `dispatch` object and `dispatchPreview: true`. The preview shows exactly what a later delegation would send. It doesn't authorize a launch. Fallback and escalation offers from `relay report` carry the same fields.
+
+- **Isolation** is chosen once, and the dispatch and the slot reservation both use the result. A reader gets `worktree` in a clean Git checkout (nothing modified, staged, or untracked) and `shared` otherwise. A writer gets `shared` unless the request sets `"isolation": "worktree"`. A worktree outside Git isn't possible, so that request stops with `worktree_unavailable`.
+- **Options** always include the effort and, when the model may expose a speed option, its standard value. The option IDs come from the driver table. A model that the catalog marks without a speed option gets no speed value.
+- **`clientRequestId`** is `relay:<decisionId>:<attempt>`. Repeating the same attempt repeats the ID, and a new attempt gets a new one.
+- **Instance IDs** come from the catalog. A provider without a driver entry is excluded from the catalog and never dispatched.
 
 | Action | Meaning for the agent |
 |---|---|
@@ -143,7 +150,7 @@ The agent adds `task` and `title` to `dispatch`, then calls `delegate_task`. Ins
 
 ### Running the local dry run
 
-Use Node 24 and run `npm ci` and `npm run build` from the repository. The built command takes the request above on stdin. Pass the paths to the policy and normalized catalog explicitly.
+Use Node 24 and run `npm ci` and `npm run build` from the repository. The built command takes the request above on stdin. Pass the policy path, and pass a normalized catalog explicitly with `--catalog` or let the command use the catalog stored by `relay catalog import`.
 
 ```sh
 ./dist/cli/main.js route --policy config/policy.toml --catalog /path/to/catalog.json < request.json
@@ -175,15 +182,56 @@ For a follow-up attempt, the core consumes normalized outcomes. A passing check 
 
 ## Catalog
 
-The T3 adapter stores a catalog per host and project for 24 hours, together with the T3, Codex, and Claude Code versions. The agent obtains it through `orchestrator_capabilities` and imports only the instances and models named in the policy with `relay catalog import`.
+The T3 adapter stores a catalog per host and project for 24 hours, together with the T3, Codex, and Claude Code versions. The agent obtains it through `orchestrator_capabilities` and imports it with `relay catalog import`. Relay keeps only the instances and models named in the policy and drops every other field.
+
+```sh
+relay catalog import --policy PATH --project PATH [--host ID] [--search MODEL] \
+  [--t3-version V] [--codex-version V] [--claude-version V] [--state-dir PATH] < capabilities.json
+```
+
+The command reads the raw `orchestrator_capabilities` result from stdin and prints a short summary. `--host` defaults to `local`, and the stored catalog is keyed by host and by the project's checkout. The result lacks versions, tools, input formats, and billing details, so Relay takes versions from the flags, leaves `tools` and `inputs` absent, and relies on `hosts.toml` for billing. `route` and `report` use the stored catalog for the request's project. `--catalog PATH` replaces it explicitly.
+
+- **Reduction.** A T3 driver without an entry in the adapter's table is excluded, and so is an instance that can't run child tasks or lists no models. If one provider has several instances, `hosts.toml` picks one. Otherwise Relay drops the provider and reports `ambiguous_instances`. The effort and speed options come from the driver table. A model without the effort option has no efforts. A model with a speed option qualifies only if the option offers its standard value.
+- **Short list.** A result with `omittedModels` marks the provider's coverage as short, and a policy model missing from it isn't absent. Relay returns `refresh_catalog` with `catalog_short_list` and `refresh.search`, the model IDs to search for. Import each search result with `--search MODEL`. The result merges into the stored catalog, and only a search that finds nothing and has no omitted matches confirms absence.
+- **Bounded refresh.** Each distinct problem allows one refresh. If a catalog was imported after the request and the same problem remains, `route` returns `stop` with `catalog_refresh_failed`. In `report`, each transition of each attempt allows one refresh, and a second need closes the decision with `catalog_refresh_failed`. A catalog that predates an options rejection closes it with `catalog_predates_rejection`.
 
 A stored catalog avoids repeating this output for every task. Since the agent copies the data, Relay treats it as a hint and relies on T3's validation at dispatch. If one refresh doesn't resolve the problem, Relay returns `stop`. Refresh it after a version change, expiry, or a `model_unavailable` response. A Relay-owned MCP client with read-only access could later remove the copying step, but it would need separate user authorization.
+
+### Checking the setup
+
+`relay check --policy PATH [--project PATH] [--host ID] [--state-dir PATH]` verifies the policy, `hosts.toml`, state access, Node 24, and the T3, Codex, and Claude Code versions. With `--project`, it also reports the stored catalog's age and any version change since the import. It prints one JSON document, runs only `<client> --version`, and makes no model request. A failure exits with 1, and missing clients, missing `hosts.toml`, and an expired catalog are warnings. The [live checks](t3-live-checks.md) describe the manual comparison with a real T3 server.
 
 ## Dispatch and outcomes
 
 The agent reports each transition with `relay report <decisionId>` and a JSON object on stdin. Each active decision starts with attempt number 1. Submit `sequence: 1` for the first report and increment the sequence by one per accepted report. Include the current `attempt` on every report. A newly offered route advances the attempt number. Send `kind: "started"` after a launch is confirmed. A repeated report returns its recorded response with `duplicate: true`. Relay rejects reports for an earlier attempt or out-of-order sequence.
 
 Retry and catalog refresh reports carry the original routing `request` and take `--policy PATH --catalog PATH`. Use `dispatch_rejected` with `cause: "model_unavailable"` or `cause: "provider_unavailable"`. Confirmed provider unavailability needs an expiry in `until` as Unix milliseconds. For a started run with quota exhaustion or provider unavailability, report `unavailable` with `cause`, `stopped: true`, and `until`. Use `catalog_refreshed` after refreshing the catalog. A refresh consumes no attempt. Fallback and escalation recommendations still return `manual` with `dry_run` in this iteration.
+
+### Reporting T3 results
+
+Instead of translating T3 output itself, the agent can pass the relevant fields of a T3 status or failure. The adapter normalizes them and drops everything else, including summaries and error messages.
+
+```json
+{ "sequence": 3, "attempt": 1, "kind": "t3_result", "result": { "status": "completed", "executedModel": "gpt-6.2-sol" }, "check": "passed" }
+{ "sequence": 1, "attempt": 1, "kind": "t3_failure", "failure": { "code": "model_unavailable" }, "request": { } }
+```
+
+| T3 input | Outcome |
+|---|---|
+| `queued`, `starting`, `running`, `cancel_requested` | `in_progress` |
+| `waiting` | `approval_required` |
+| `completed` with no `check` | `check_required`. The decision stays open, because completion isn't a pass |
+| `completed` with `check: "passed"` or `"failed"` | `passed` or `quality_failure` (the latter needs `request`) |
+| `failed` with `cause`, `stopped: true`, `until`, and `request` | `unavailable`. The parent confirmed the cause and stopped the task |
+| `failed` without a confirmed cause, or `interrupted` | `unknown`. The slot stays held |
+| `cancelled` | `cancelled` |
+| An unknown status or failure code | `unknown` with `unknown_status` or `unknown_failure` |
+| `model_unavailable`, `provider_unavailable` | `dispatch_rejected`. A model rejection excludes the model at every effort, and a provider rejection excludes the provider, for the rest of the decision. A provider rejection needs `until` |
+| `invalid_request` | `invalid_request` |
+| `capability_denied`, `runtime_mode_escalation_denied`, `interaction_mode_escalation_denied`, `thread_credential_required` | `permission_denied` |
+| `parent_not_active`, `task_not_found`, `task_not_cancellable`, `thread_not_found`, `run_not_found`, `thread_not_sendable`, `thread_not_interruptible`, `orchestration_error`, `target_required` | `unknown` |
+
+A `t3_result` response includes `observedModel`: `confirmed` when `executedModel` equals the requested model, `mismatched` when it differs, and `unobserved` when it is null, absent, or blank. A mismatch on a completed task keeps the result, closes the decision, and stops further automation. Missing `request` or `until` returns `stop` with `request_required` or `expiry_required` and changes nothing. T3 types and statuses stay in `src/adapters/t3`, and `src/core` never sees them.
 
 | Event | Response |
 |---|---|
@@ -209,7 +257,7 @@ A task gets at most three started attempts, including one fallback and one escal
 - **Stale slots.** A writer slot never expires automatically. `relay status` lists the decision ID, canonical checkout path and hash, reservation time, and phase for occupied slots. The decision log stores only the checkout hash. Use `relay release <decisionId>` to clear the slot after confirming that the task stopped.
 - **Writers.** Use `shared` isolation unless the request asks for `worktree`. A shared writer holds its checkout slot, and the parent waits until the child finishes before editing. A worktree writer counts only toward the two-child limit.
 - **Reviewers.** Use `worktree` in a clean Git checkout. Otherwise use `shared`, and compare Git fingerprints before and after. The fingerprint covers HEAD, index entries, and the paths and contents of tracked and non-ignored untracked files. It records symlink targets without opening them. A changed fingerprint invalidates the read-only claim and is shown to the user. Relay reads the checkout outside SQLite transactions. Before applying a report, it verifies that the phase, attempt, sequence, and slot still match. Relay never reverts the changes.
-- **Outside Git.** Allow one child across a directory and its ancestors or descendants. Compare components of canonical paths, including the filesystem’s casing, so adjacent directory names can use separate slots. Relay can't verify read-only behavior there and says so in the decision.
+- **Outside Git.** Allow one child across a directory and its ancestors or descendants. Compare components of canonical paths, including the filesystem’s casing, so adjacent directory names can use separate slots. A shared task outside Git also conflicts with a shared task in a Git checkout that overlaps its path, in either acquisition order, and returns `checkout_in_use`. Worktree tasks never conflict. Relay can't verify read-only behavior there and says so in the decision.
 - **Depth.** Every brief forbids further delegation. No depth limit was found in T3's `delegate_task` handler, so this remains an instruction.
 
 ## Billing gate
@@ -313,6 +361,19 @@ The [implementation plan](../plans/2026-12-15-t3-router.md) breaks these steps i
 | 3 | T3 adapter in recommendation-only mode | Live catalog check passes and routes match manual review |
 | 4 | Delegation enabled in a test project | All live checks pass |
 | 5 | User-level instruction and pilot | The 12-task evaluation in [the MVP plan](mvp.md#measuring-impact) is complete |
+
+## Live findings
+
+The recommendation-only adapter was checked on December 15, 2026 against T3 0.1.16, Codex 0.177.3, and Claude Code 2.1.332. The check made no delegation and no model request beyond the parent thread that read the catalog.
+
+- All seven policy models appear with `low`, `medium`, and `high`, and both instances report a complete list. Sol and Terra are present although the bundled manifest lists neither, which confirms that availability must come from the live catalog.
+- The server reports seven other drivers (`cursor`, `opencode`, `antigravity`, `fx`, `kiro`, `muse`, and `pi`). They have no entry in the driver table, so Relay excludes them.
+- The Anthropic instance is `claudeAgent`, not `claude`. Name it that way in `hosts.toml`.
+- Sonnet and Haiku expose no speed option, so their dispatch carries only the effort. The other models expose one, and their dispatch carries the standard value.
+- The real result matched the adapter's schema. No tool or input-format fields appear, so every route that needs them is `unverified`, as designed.
+- The recommendations for five varied tasks matched the policy table, and the user confirmed them.
+
+The details and the comparison are in [T3 live checks](t3-live-checks.md).
 
 ## Later phase: managed launches
 

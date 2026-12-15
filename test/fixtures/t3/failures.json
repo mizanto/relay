@@ -1,0 +1,66 @@
+[
+  {
+    "code": "capability_denied",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "parent_not_active",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "provider_unavailable",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "model_unavailable",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "runtime_mode_escalation_denied",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "interaction_mode_escalation_denied",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "task_not_found",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "task_not_cancellable",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "thread_not_found",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "run_not_found",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "thread_not_sendable",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "thread_not_interruptible",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "invalid_request",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "orchestration_error",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "thread_credential_required",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  },
+  {
+    "code": "target_required",
+    "message": "SYNTHETIC_FAILURE_MESSAGE_MARKER"
+  }
+]

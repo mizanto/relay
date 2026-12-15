@@ -3,7 +3,9 @@ import { accessSync, constants, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Decision, Request, ResolvedRoute } from "../core/types.ts";
+import type { RejectedRoute } from "../core/attempts.ts";
+import { catalogSchema, type Catalog, type Decision, type Request, type ResolvedRoute } from "../core/types.ts";
+import type { ClientVersions } from "../adapters/t3/catalog.ts";
 import type { Checkout } from "./checkout.ts";
 import { fingerprintCheckout, type GitFingerprint } from "./git-fingerprint.ts";
 
@@ -56,6 +58,14 @@ const schema = `
     decision_id TEXT NOT NULL REFERENCES lifecycles(decision_id), sequence INTEGER NOT NULL,
     kind TEXT NOT NULL, digest TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY (decision_id, sequence)
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS catalogs (
+    host TEXT NOT NULL, project_id TEXT NOT NULL, imported_at INTEGER NOT NULL,
+    catalog TEXT NOT NULL, versions TEXT NOT NULL, PRIMARY KEY (host, project_id)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS catalog_refreshes (
+    host TEXT NOT NULL, project_id TEXT NOT NULL, signature TEXT NOT NULL, requested_at INTEGER NOT NULL,
+    PRIMARY KEY (host, project_id)
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS provider_disables (
     provider TEXT PRIMARY KEY, until INTEGER NOT NULL
   ) STRICT;
@@ -70,15 +80,20 @@ export type Lifecycle = {
   policyVersion?: string;
   fingerprint?: GitFingerprint;
   pending?: "invalid_request" | "dispatch_rejected" | "unavailable" | "quality_failure";
+  observedModel?: "confirmed" | "mismatched" | "unobserved";
   optionsRejectedAt?: number;
+  refreshRequested?: string;
+  refreshed?: string;
   hold?: "unknown" | "permission_denied";
 };
+
+export type StoredCatalog = { catalog: Catalog; importedAt: number; versions: ClientVersions };
 
 export function requestHash(request: Request, checkoutId: string): string {
   return createHash("sha256").update(JSON.stringify({ ...request, project: checkoutId })).digest("hex");
 }
 
-type Reservation = { access: "read" | "write"; isolation: "shared" | "worktree"; maxChildren: number };
+export type Reservation = { access: "read" | "write"; isolation: "shared" | "worktree"; maxChildren: number };
 type DecisionRecord = {
   id: string; checkout: Checkout; category: string; now: number; decision: Decision;
   reservation?: Reservation;
@@ -154,17 +169,28 @@ export class State {
       ).get(checkout.id, Number(access === "write"));
       if (occupied) return "checkout_in_use";
     }
+    if (isolation === "shared") {
+      // A directory outside Git overlaps any Git checkout inside it (or around it), in either order.
+      const mixed = this.#db.prepare("SELECT checkout_path FROM slots WHERE shared = 1 AND outside_git = ?")
+        .all(Number(checkout.git));
+      if (mixed.some(({ checkout_path }) => {
+        const path = checkout_path as string;
+        return containsPath(path, checkout.path) || containsPath(checkout.path, path);
+      })) return "checkout_in_use";
+    }
     const count = this.#db.prepare("SELECT count(*) AS total FROM slots").get()?.total as number;
     return count >= Math.min(maxChildren, 2) ? "child_limit" : undefined;
   }
 
-  recordAttempt(id: string, sequence: number, kind: "started" | "rejected", route: ResolvedRoute): void {
-    this.#db.prepare("INSERT INTO attempts VALUES (?, ?, ?, ?)").run(id, sequence, kind, JSON.stringify(route));
+  recordAttempt(id: string, sequence: number, kind: "started" | "rejected", route: ResolvedRoute,
+    cause?: RejectedRoute["cause"]): void {
+    this.#db.prepare("INSERT INTO attempts VALUES (?, ?, ?, ?)")
+      .run(id, sequence, kind, JSON.stringify(cause ? { ...route, cause } : route));
   }
 
-  attempts(id: string, kind: "started" | "rejected"): ResolvedRoute[] {
+  attempts(id: string, kind: "started" | "rejected"): RejectedRoute[] {
     return this.#db.prepare("SELECT route FROM attempts WHERE decision_id = ? AND kind = ? ORDER BY sequence")
-      .all(id, kind).map(({ route }) => JSON.parse(route as string) as ResolvedRoute);
+      .all(id, kind).map(({ route }) => JSON.parse(route as string) as RejectedRoute);
   }
 
   lifecycle(id: string): Lifecycle | undefined {
@@ -172,10 +198,12 @@ export class State {
     return row && JSON.parse(row.data as string) as Lifecycle;
   }
 
-  slot(id: string): { checkoutId: string; path: string } | undefined {
-    return this.#db.prepare(
-      "SELECT checkout_id AS checkoutId, checkout_path AS path FROM slots WHERE decision_id = ?",
-    ).get(id) as { checkoutId: string; path: string } | undefined;
+  slot(id: string): { checkoutId: string; path: string; isolation: "shared" | "worktree" } | undefined {
+    const row = this.#db.prepare(
+      "SELECT checkout_id AS checkoutId, checkout_path AS path, shared FROM slots WHERE decision_id = ?",
+    ).get(id);
+    return row && { checkoutId: row.checkoutId as string, path: row.path as string,
+      isolation: row.shared === 1 ? "shared" : "worktree" };
   }
 
   slots() {
@@ -217,6 +245,37 @@ export class State {
 
   #deleteSlot(id: string): boolean {
     return this.#db.prepare("DELETE FROM slots WHERE decision_id = ?").run(id).changes !== 0;
+  }
+
+  catalog(host: string, projectId: string): StoredCatalog | undefined {
+    const row = this.#db.prepare("SELECT imported_at, catalog, versions FROM catalogs WHERE host = ? AND project_id = ?")
+      .get(host, projectId);
+    if (!row) return undefined;
+    try {
+      const catalog = catalogSchema.parse(JSON.parse(row.catalog as string));
+      return { catalog, importedAt: row.imported_at as number, versions: JSON.parse(row.versions as string) as ClientVersions };
+    } catch {
+      return undefined;
+    }
+  }
+
+  saveCatalog(host: string, projectId: string, catalog: Catalog, versions: ClientVersions, importedAt: number): void {
+    this.#db.prepare("INSERT OR REPLACE INTO catalogs VALUES (?, ?, ?, ?, ?)")
+      .run(host, projectId, importedAt, JSON.stringify(catalog), JSON.stringify(versions));
+  }
+
+  refreshTicket(host: string, projectId: string): { signature: string; requestedAt: number } | undefined {
+    const row = this.#db.prepare("SELECT signature, requested_at FROM catalog_refreshes WHERE host = ? AND project_id = ?")
+      .get(host, projectId);
+    return row && { signature: row.signature as string, requestedAt: row.requested_at as number };
+  }
+
+  saveRefreshTicket(host: string, projectId: string, signature: string, requestedAt: number): void {
+    this.#db.prepare("INSERT OR REPLACE INTO catalog_refreshes VALUES (?, ?, ?, ?)").run(host, projectId, signature, requestedAt);
+  }
+
+  clearRefreshTicket(host: string, projectId: string): void {
+    this.#db.prepare("DELETE FROM catalog_refreshes WHERE host = ? AND project_id = ?").run(host, projectId);
   }
 
   enableProvider(provider: string): void {

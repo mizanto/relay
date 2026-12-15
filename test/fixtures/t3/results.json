@@ -1,0 +1,396 @@
+[
+  {
+    "name": "queued",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "childThreadId": "thread-synthetic-1",
+      "childRunId": "run-synthetic-1",
+      "childNodeId": "node-synthetic-2",
+      "status": "queued",
+      "workState": "working",
+      "hasPendingChildRuns": false,
+      "latestTerminalRunId": null,
+      "latestTerminalStatus": null,
+      "latestTerminalSummary": null,
+      "latestTerminalResultContextTransferId": null,
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "executedModel": "gpt-6.2-sol",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "medium"
+        }
+      ],
+      "summary": null,
+      "resultContextTransferId": null,
+      "hasPendingQuestion": false,
+      "pendingApproval": null,
+      "waitTimedOut": false
+    }
+  },
+  {
+    "name": "starting",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "childThreadId": "thread-synthetic-1",
+      "childRunId": "run-synthetic-1",
+      "childNodeId": "node-synthetic-2",
+      "status": "starting",
+      "workState": "working",
+      "hasPendingChildRuns": false,
+      "latestTerminalRunId": null,
+      "latestTerminalStatus": null,
+      "latestTerminalSummary": null,
+      "latestTerminalResultContextTransferId": null,
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "executedModel": "gpt-6.2-sol",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "medium"
+        }
+      ],
+      "summary": null,
+      "resultContextTransferId": null,
+      "hasPendingQuestion": false,
+      "pendingApproval": null,
+      "waitTimedOut": false
+    }
+  },
+  {
+    "name": "running",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "childThreadId": "thread-synthetic-1",
+      "childRunId": "run-synthetic-1",
+      "childNodeId": "node-synthetic-2",
+      "status": "running",
+      "workState": "working",
+      "hasPendingChildRuns": false,
+      "latestTerminalRunId": null,
+      "latestTerminalStatus": null,
+      "latestTerminalSummary": null,
+      "latestTerminalResultContextTransferId": null,
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "executedModel": "gpt-6.2-sol",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "medium"
+        }
+      ],
+      "summary": null,
+      "resultContextTransferId": null,
+      "hasPendingQuestion": false,
+      "pendingApproval": null,
+      "waitTimedOut": false
+    }
+  },
+  {
+    "name": "waiting",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "childThreadId": "thread-synthetic-1",
+      "childRunId": "run-synthetic-1",
+      "childNodeId": "node-synthetic-2",
+      "status": "waiting",
+      "workState": "working",
+      "hasPendingChildRuns": false,
+      "latestTerminalRunId": null,
+      "latestTerminalStatus": null,
+      "latestTerminalSummary": null,
+      "latestTerminalResultContextTransferId": null,
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "executedModel": "gpt-6.2-sol",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "medium"
+        }
+      ],
+      "summary": null,
+      "resultContextTransferId": null,
+      "hasPendingQuestion": true,
+      "pendingApproval": null,
+      "waitTimedOut": false
+    }
+  },
+  {
+    "name": "completed",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "childThreadId": "thread-synthetic-1",
+      "childRunId": "run-synthetic-1",
+      "childNodeId": "node-synthetic-2",
+      "status": "completed",
+      "workState": "result_available",
+      "hasPendingChildRuns": false,
+      "latestTerminalRunId": "run-synthetic-1",
+      "latestTerminalStatus": "completed",
+      "latestTerminalSummary": "SYNTHETIC_SUMMARY_MARKER",
+      "latestTerminalResultContextTransferId": null,
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "executedModel": "gpt-6.2-sol",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "medium"
+        }
+      ],
+      "summary": "SYNTHETIC_SUMMARY_MARKER",
+      "resultContextTransferId": null,
+      "hasPendingQuestion": false,
+      "pendingApproval": null,
+      "waitTimedOut": false
+    }
+  },
+  {
+    "name": "failed",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "childThreadId": "thread-synthetic-1",
+      "childRunId": "run-synthetic-1",
+      "childNodeId": "node-synthetic-2",
+      "status": "failed",
+      "workState": "result_available",
+      "hasPendingChildRuns": false,
+      "latestTerminalRunId": "run-synthetic-1",
+      "latestTerminalStatus": "failed",
+      "latestTerminalSummary": "SYNTHETIC_SUMMARY_MARKER",
+      "latestTerminalResultContextTransferId": null,
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "executedModel": "gpt-6.2-sol",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "medium"
+        }
+      ],
+      "summary": "SYNTHETIC_SUMMARY_MARKER",
+      "resultContextTransferId": null,
+      "hasPendingQuestion": false,
+      "pendingApproval": null,
+      "waitTimedOut": false
+    }
+  },
+  {
+    "name": "cancelled",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "childThreadId": "thread-synthetic-1",
+      "childRunId": "run-synthetic-1",
+      "childNodeId": "node-synthetic-2",
+      "status": "cancelled",
+      "workState": "result_available",
+      "hasPendingChildRuns": false,
+      "latestTerminalRunId": "run-synthetic-1",
+      "latestTerminalStatus": "cancelled",
+      "latestTerminalSummary": "SYNTHETIC_SUMMARY_MARKER",
+      "latestTerminalResultContextTransferId": null,
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "executedModel": "gpt-6.2-sol",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "medium"
+        }
+      ],
+      "summary": "SYNTHETIC_SUMMARY_MARKER",
+      "resultContextTransferId": null,
+      "hasPendingQuestion": false,
+      "pendingApproval": null,
+      "waitTimedOut": false
+    }
+  },
+  {
+    "name": "interrupted",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "childThreadId": "thread-synthetic-1",
+      "childRunId": "run-synthetic-1",
+      "childNodeId": "node-synthetic-2",
+      "status": "interrupted",
+      "workState": "result_available",
+      "hasPendingChildRuns": false,
+      "latestTerminalRunId": "run-synthetic-1",
+      "latestTerminalStatus": "interrupted",
+      "latestTerminalSummary": "SYNTHETIC_SUMMARY_MARKER",
+      "latestTerminalResultContextTransferId": null,
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "executedModel": "gpt-6.2-sol",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "medium"
+        }
+      ],
+      "summary": "SYNTHETIC_SUMMARY_MARKER",
+      "resultContextTransferId": null,
+      "hasPendingQuestion": false,
+      "pendingApproval": null,
+      "waitTimedOut": false
+    }
+  },
+  {
+    "name": "completed_executed_model_differs",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "childThreadId": "thread-synthetic-1",
+      "childRunId": "run-synthetic-1",
+      "childNodeId": "node-synthetic-2",
+      "status": "completed",
+      "workState": "result_available",
+      "hasPendingChildRuns": false,
+      "latestTerminalRunId": "run-synthetic-1",
+      "latestTerminalStatus": "completed",
+      "latestTerminalSummary": "SYNTHETIC_SUMMARY_MARKER",
+      "latestTerminalResultContextTransferId": null,
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "executedModel": "claude-sonnet-5-5",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "medium"
+        }
+      ],
+      "summary": "SYNTHETIC_SUMMARY_MARKER",
+      "resultContextTransferId": null,
+      "hasPendingQuestion": false,
+      "pendingApproval": null,
+      "waitTimedOut": false
+    }
+  },
+  {
+    "name": "completed_executed_model_null",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "childThreadId": "thread-synthetic-1",
+      "childRunId": "run-synthetic-1",
+      "childNodeId": "node-synthetic-2",
+      "status": "completed",
+      "workState": "result_available",
+      "hasPendingChildRuns": false,
+      "latestTerminalRunId": "run-synthetic-1",
+      "latestTerminalStatus": "completed",
+      "latestTerminalSummary": "SYNTHETIC_SUMMARY_MARKER",
+      "latestTerminalResultContextTransferId": null,
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "executedModel": null,
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "medium"
+        }
+      ],
+      "summary": "SYNTHETIC_SUMMARY_MARKER",
+      "resultContextTransferId": null,
+      "hasPendingQuestion": false,
+      "pendingApproval": null,
+      "waitTimedOut": false
+    }
+  },
+  {
+    "name": "completed_executed_model_omitted",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "childThreadId": "thread-synthetic-1",
+      "childRunId": "run-synthetic-1",
+      "childNodeId": "node-synthetic-2",
+      "status": "completed",
+      "workState": "result_available",
+      "hasPendingChildRuns": false,
+      "latestTerminalRunId": "run-synthetic-1",
+      "latestTerminalStatus": "completed",
+      "latestTerminalSummary": "SYNTHETIC_SUMMARY_MARKER",
+      "latestTerminalResultContextTransferId": null,
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "medium"
+        }
+      ],
+      "summary": "SYNTHETIC_SUMMARY_MARKER",
+      "resultContextTransferId": null,
+      "hasPendingQuestion": false,
+      "pendingApproval": null,
+      "waitTimedOut": false
+    }
+  },
+  {
+    "name": "completed_executed_model_blank",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "childThreadId": "thread-synthetic-1",
+      "childRunId": "run-synthetic-1",
+      "childNodeId": "node-synthetic-2",
+      "status": "completed",
+      "workState": "result_available",
+      "hasPendingChildRuns": false,
+      "latestTerminalRunId": "run-synthetic-1",
+      "latestTerminalStatus": "completed",
+      "latestTerminalSummary": "SYNTHETIC_SUMMARY_MARKER",
+      "latestTerminalResultContextTransferId": null,
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "executedModel": "  ",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "medium"
+        }
+      ],
+      "summary": "SYNTHETIC_SUMMARY_MARKER",
+      "resultContextTransferId": null,
+      "hasPendingQuestion": false,
+      "pendingApproval": null,
+      "waitTimedOut": false
+    }
+  },
+  {
+    "name": "cancel_cancel_requested",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "status": "cancel_requested"
+    }
+  },
+  {
+    "name": "cancel_completed",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "status": "completed"
+    }
+  },
+  {
+    "name": "cancel_failed",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "status": "failed"
+    }
+  },
+  {
+    "name": "cancel_cancelled",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "status": "cancelled"
+    }
+  },
+  {
+    "name": "cancel_interrupted",
+    "result": {
+      "taskId": "node-synthetic-1",
+      "status": "interrupted"
+    }
+  }
+]

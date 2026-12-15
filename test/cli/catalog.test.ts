@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test, type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const entry = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
+const t3 = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/t3/${name}`, import.meta.url), "utf8"));
+
+function fixture(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "relay-catalog-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const projects = ["a", "b"].map((name) => {
+    const path = join(dir, name);
+    mkdirSync(path);
+    execFileSync("git", ["-C", path, "init", "-q"]);
+    return path;
+  });
+  const policy = join(dir, "policy.toml");
+  writeFileSync(policy, readFileSync(new URL("../../config/policy.toml", import.meta.url)));
+  const state = join(dir, "state");
+  const run = (args: string[], input?: unknown) => {
+    const result = spawnSync(process.execPath, [entry, ...args, "--state-dir", state],
+      { encoding: "utf8", input: input === undefined ? undefined : JSON.stringify(input) });
+    assert.ifError(result.error);
+    return result;
+  };
+  const importCatalog = (project: string, raw: unknown, ...flags: string[]) =>
+    run(["catalog", "import", "--policy", policy, "--project", project, ...flags], raw);
+  const request = (project: string, category = "complex_debugging") => ({ category, size: "normal", risk: "normal",
+    access: "read", needs: [], project, depth: 0 });
+  const route = (project: string, category?: string, ...flags: string[]) =>
+    JSON.parse(run(["route", "--policy", policy, ...flags], request(project, category)).stdout);
+  const sql = (query: string) => {
+    const db = new DatabaseSync(join(state, "relay.sqlite"), { readOnly: true });
+    try { return db.prepare(query).all(); } finally { db.close(); }
+  };
+  const shortRaw = () => {
+    const raw = t3("capabilities-full.json");
+    raw.providers[0].models = raw.providers[0].models.filter(({ id }: { id: string }) => id !== "gpt-6.3-astra");
+    raw.providers[1].models = raw.providers[1].models.filter(({ id }: { id: string }) => id !== "claude-opus-5-5");
+    raw.providers[0].omittedModels = 1;
+    raw.providers[1].omittedModels = 1;
+    return raw;
+  };
+  return { dir, projects: projects as [string, string], policy, state, run, importCatalog, route, sql, shortRaw };
+}
+
+test("an import stores only policy fields, separately for each host and project", (t) => {
+  const f = fixture(t);
+  const [a, b] = f.projects;
+  const raw = t3("capabilities-full.json");
+  raw.providers[0].displayName = "DISPLAY_MARKER";
+  raw.providers[0].models[0].label = "LABEL_MARKER";
+  raw.providers[0].constraints = ["CONSTRAINT_MARKER"];
+  const imported = f.importCatalog(a, raw, "--t3-version", "0.1.16", "--codex-version", "1.2.3");
+  assert.equal(imported.status, 0, imported.stderr);
+  assert.doesNotMatch(imported.stdout + imported.stderr, /MARKER/);
+  const output = JSON.parse(imported.stdout);
+  assert.equal(output.action, "imported");
+  assert.deepEqual(output.providers.map(({ provider, instance }: { provider: string; instance: string }) => [provider, instance]),
+    [["openai", "codex"], ["anthropic", "claude"]]);
+  assert.deepEqual(output.providers[0].models[2],
+    { model: "gpt-6.2-sol", efforts: ["low", "medium", "high"], standardSpeed: true, speedOption: true });
+  const stored = f.sql("SELECT host, catalog, versions FROM catalogs") as Array<{ host: string; catalog: string; versions: string }>;
+  assert.equal(stored.length, 1);
+  assert.doesNotMatch(readFileSync(join(f.state, "relay.sqlite")).toString("latin1"), /MARKER/);
+  assert.deepEqual(JSON.parse(stored[0]!.versions), { t3: "0.1.16", codex: "1.2.3" });
+
+  assert.equal(f.route(a).action, "manual");
+  assert.deepEqual(f.route(b).reasons, ["catalog_missing"]);
+  assert.deepEqual(f.route(a, undefined, "--host", "other").reasons, ["catalog_missing"]);
+  assert.equal(f.importCatalog(b, raw, "--host", "other").status, 0);
+  assert.equal(f.route(b, undefined, "--host", "other").action, "manual");
+  assert.deepEqual(f.route(b).reasons, ["catalog_missing"]);
+  assert.equal(f.sql("SELECT count(*) AS total FROM catalogs")[0]?.total, 2);
+});
+
+test("an explicit --catalog replaces the stored catalog", (t) => {
+  const f = fixture(t);
+  assert.equal(f.importCatalog(f.projects[0], t3("capabilities-full.json")).status, 0);
+  assert.equal(f.route(f.projects[0]).action, "manual");
+  assert.deepEqual(f.route(f.projects[0], undefined, "--catalog", join(f.dir, "missing.json")).reasons, ["catalog_missing"]);
+});
+
+test("invalid capabilities, versions, and arguments are rejected with diagnostics only", (t) => {
+  const f = fixture(t);
+  const bad = f.importCatalog(f.projects[0], { providers: [{ driverKind: "codex", secret: "SECRET_MARKER" }] });
+  assert.equal(bad.status, 1);
+  assert.equal(bad.stdout, "");
+  assert.match(bad.stderr, /providers\.0\.providerInstanceId/);
+  assert.doesNotMatch(bad.stderr, /SECRET_MARKER/);
+  assert.equal(f.importCatalog(f.projects[0], t3("capabilities-full.json"), "--codex-version", "not a version").status, 1);
+  assert.equal(f.run(["catalog", "import", "--policy", f.policy], t3("capabilities-full.json")).status, 1);
+});
+
+test("a short list asks for one search per hidden model and never loops", (t) => {
+  const f = fixture(t);
+  const [a] = f.projects;
+  assert.equal(f.importCatalog(a, f.shortRaw()).status, 0);
+  const first = f.route(a);
+  assert.deepEqual([first.action, first.reasons], ["refresh_catalog", ["catalog_short_list"]]);
+  assert.deepEqual(first.refresh.search.sort(), ["claude-opus-5-5", "gpt-6.3-astra"]);
+
+  // Searching confirms the hidden astra model, and opus remains hidden.
+  assert.equal(f.importCatalog(a, t3("capabilities-search.json"), "--search", "gpt-6.3-astra").status, 0);
+  const second = f.route(a);
+  assert.deepEqual([second.action, second.refresh.search], ["refresh_catalog", ["claude-opus-5-5"]]);
+
+  // The search finds nothing, so opus is confirmed absent and the route resolves.
+  assert.equal(f.importCatalog(a, t3("capabilities-search-absent.json"), "--search", "claude-opus-5-5").status, 0);
+  const third = f.route(a);
+  assert.equal(third.action, "manual");
+  assert.equal(third.route.role, "astra");
+});
+
+test("a refresh that does not resolve the problem becomes a stop", (t) => {
+  const f = fixture(t);
+  const [a] = f.projects;
+  assert.deepEqual(f.route(a).reasons, ["catalog_missing"]);
+  assert.equal(f.route(a).action, "refresh_catalog");
+
+  assert.equal(f.importCatalog(a, f.shortRaw()).status, 0);
+  assert.equal(f.route(a).action, "refresh_catalog");
+  assert.equal(f.importCatalog(a, f.shortRaw()).status, 0);
+  const failed = f.route(a);
+  assert.deepEqual([failed.action, failed.reasons], ["stop", ["catalog_refresh_failed"]]);
+  assert.equal(f.route(a).action, "stop");
+
+  // A catalog that resolves the problem clears it.
+  assert.equal(f.importCatalog(a, t3("capabilities-full.json")).status, 0);
+  assert.equal(f.route(a).action, "manual");
+  assert.equal(f.sql("SELECT count(*) AS total FROM catalog_refreshes")[0]?.total, 0);
+});
+
+test("a stale catalog is refreshed once", (t) => {
+  const f = fixture(t);
+  const [a] = f.projects;
+  assert.equal(f.importCatalog(a, t3("capabilities-full.json")).status, 0);
+  const db = new DatabaseSync(join(f.state, "relay.sqlite"));
+  const row = db.prepare("SELECT catalog FROM catalogs").get() as { catalog: string };
+  const catalog = JSON.parse(row.catalog);
+  catalog.observedAt -= 25 * 60 * 60 * 1000;
+  db.prepare("UPDATE catalogs SET catalog = ?, imported_at = imported_at - ?").run(JSON.stringify(catalog), 25 * 60 * 60 * 1000);
+  db.close();
+  const stale = f.route(a);
+  assert.deepEqual([stale.action, stale.reasons], ["refresh_catalog", ["catalog_stale"]]);
+  assert.equal(f.importCatalog(a, t3("capabilities-full.json")).status, 0);
+  assert.equal(f.route(a).action, "manual");
+});
+
+test("a catalog imported for an empty provider list stops instead of looping", (t) => {
+  const f = fixture(t);
+  const [a] = f.projects;
+  assert.equal(f.importCatalog(a, { providers: [] }).status, 0);
+  const decision = f.route(a);
+  assert.deepEqual([decision.action, decision.reasons], ["stop", ["no_eligible_route"]]);
+});

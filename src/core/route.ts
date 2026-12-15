@@ -69,8 +69,9 @@ export function inspectCandidates(context: RouteContext, candidates: Candidate[]
     return { candidate, role, provider, model };
   });
 
-  for (const { candidate, provider, model } of entries) {
-    if (provider?.coverage === "short" && !model) {
+  for (const { candidate, role, provider, model } of entries) {
+    // A search or a complete list confirms absence. A short list only hides a model.
+    if (provider?.coverage === "short" && !model && !(role && provider.absent?.includes(role.model))) {
       excluded.push({ role: candidate.role, reason: "catalog_short_list" });
     }
   }

@@ -1,0 +1,44 @@
+{
+  "revision": "d935d28541c675ff3f28fe69c7f2470c747eb767",
+  "delegatedTaskStatuses": [
+    "queued",
+    "starting",
+    "running",
+    "waiting",
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted"
+  ],
+  "terminalStatuses": [
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted"
+  ],
+  "cancelStatuses": [
+    "cancel_requested",
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted"
+  ],
+  "failureCodes": [
+    "capability_denied",
+    "parent_not_active",
+    "provider_unavailable",
+    "model_unavailable",
+    "runtime_mode_escalation_denied",
+    "interaction_mode_escalation_denied",
+    "task_not_found",
+    "task_not_cancellable",
+    "thread_not_found",
+    "run_not_found",
+    "thread_not_sendable",
+    "thread_not_interruptible",
+    "invalid_request",
+    "orchestration_error",
+    "thread_credential_required",
+    "target_required"
+  ]
+}

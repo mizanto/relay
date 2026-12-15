@@ -1,0 +1,23 @@
+// T3 differences live in this table. A driver without an entry is excluded from every catalog.
+export type Driver = {
+  provider: string;
+  effort: string;
+  speed: { option: string; standard: string | boolean };
+};
+
+const drivers: Record<string, Driver> = {
+  codex: { provider: "openai", effort: "reasoningEffort", speed: { option: "serviceTier", standard: "default" } },
+  claudeAgent: { provider: "anthropic", effort: "effort", speed: { option: "fastMode", standard: false } },
+};
+
+export function driverForKind(kind: string): Driver | undefined {
+  return Object.hasOwn(drivers, kind) ? drivers[kind] : undefined;
+}
+
+export function driverForProvider(provider: string): Driver | undefined {
+  return Object.values(drivers).find((driver) => driver.provider === provider);
+}
+
+export function supportedProviders(): string[] {
+  return Object.values(drivers).map(({ provider }) => provider);
+}

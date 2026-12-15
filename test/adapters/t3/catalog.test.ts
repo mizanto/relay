@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { importCapabilities, supportedCatalog } from "../../../src/adapters/t3/catalog.ts";
+import { readPolicy } from "../../../src/cli/policy-file.ts";
+import { selectRoute } from "../../../src/core/route.ts";
+import type { Request } from "../../../src/core/types.ts";
+
+const policy = readPolicy(new URL("../../../config/policy.toml", import.meta.url));
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../../fixtures/t3/${name}`, import.meta.url), "utf8"));
+const now = Date.UTC(2026, 11, 15, 12);
+const request: Request = { category: "complex_debugging", size: "normal", risk: "normal", access: "read",
+  needs: [], project: "/project", depth: 0 };
+const route = (catalog: ReturnType<typeof importCapabilities>["catalog"], overrides: Partial<Request> = {}) =>
+  selectRoute({ policy, request: { ...request, ...overrides }, catalog, now });
+
+test("a full list reduces to policy models and leaves unreported capabilities absent", () => {
+  const raw = fixture("capabilities-full.json");
+  raw.providers[0].displayName = "DISPLAY_MARKER";
+  raw.providers[0].models[0].label = "LABEL_MARKER";
+  raw.unexpected = "EXTRA_MARKER";
+  const { catalog, diagnostics } = importCapabilities(raw, { policy, now });
+  assert.deepEqual(diagnostics, []);
+  assert.doesNotMatch(JSON.stringify(catalog), /MARKER/);
+  assert.deepEqual(catalog.providers.map(({ provider, instance, coverage }) => [provider, instance, coverage]),
+    [["openai", "codex", "complete"], ["anthropic", "claude", "complete"]]);
+  const [openai, anthropic] = catalog.providers;
+  assert.equal(openai!.models.length, 4);
+  const sol = openai!.models.find(({ model }) => model === "gpt-6.2-sol")!;
+  assert.deepEqual(sol, { model: "gpt-6.2-sol", efforts: ["low", "medium", "high"], standardSpeed: true,
+    speedOption: true, access: "unknown" });
+  assert.ok(!("tools" in sol) && !("inputs" in sol));
+  const haiku = anthropic!.models.find(({ model }) => model === "claude-haiku-5-5")!;
+  assert.equal(haiku.speedOption, false);
+  assert.equal(haiku.standardSpeed, true);
+  assert.equal(route(catalog).action, "delegate");
+  assert.deepEqual(route(catalog, { needs: ["shell"] }).route?.unverified, ["tools"]);
+});
+
+test("a model whose speed option cannot be standard is excluded", () => {
+  const raw = fixture("capabilities-full.json");
+  raw.providers[0].models.find(({ id }: { id: string }) => id === "gpt-6.3-astra")
+    .options.find(({ id }: { id: string }) => id === "serviceTier").values = ["fast"];
+  const { catalog } = importCapabilities(raw, { policy, now });
+  const decision = route(catalog);
+  assert.deepEqual(decision.excluded.find(({ role }) => role === "astra"), { role: "astra", reason: "standard_speed_unavailable" });
+  assert.equal(decision.route?.role, "opus");
+});
+
+test("a model without the effort option is excluded rather than assumed", () => {
+  const raw = fixture("capabilities-full.json");
+  const astra = raw.providers[0].models.find(({ id }: { id: string }) => id === "gpt-6.3-astra");
+  astra.options = astra.options.filter(({ id }: { id: string }) => id !== "reasoningEffort");
+  const { catalog } = importCapabilities(raw, { policy, now });
+  assert.deepEqual(route(catalog).excluded[0], { role: "astra", reason: "effort_unavailable" });
+});
+
+test("unknown drivers, disabled instances, and empty catalogs are excluded", () => {
+  const raw = fixture("capabilities-full.json");
+  raw.providers.push({ ...structuredClone(raw.providers[0]), providerInstanceId: "other", driverKind: "mystery" });
+  raw.providers[1].canRunChildTask = false;
+  const { catalog, diagnostics } = importCapabilities(raw, { policy, now });
+  assert.deepEqual(catalog.providers.map(({ provider }) => provider), ["openai"]);
+  assert.deepEqual(diagnostics, ["instance_disabled:claude", "unsupported_driver:mystery"]);
+
+  const empty = importCapabilities({ providers: [{ ...raw.providers[0], models: [] }] }, { policy, now });
+  assert.deepEqual(empty.catalog.providers, []);
+  assert.deepEqual(empty.diagnostics, ["empty_catalog:codex"]);
+  const decision = route(empty.catalog);
+  assert.equal(decision.action, "stop");
+  assert.ok(decision.excluded.every(({ reason }) => reason === "model_absent"));
+});
+
+test("the driver table also filters explicit catalogs", () => {
+  const { catalog } = importCapabilities(fixture("capabilities-full.json"), { policy, now });
+  const unknown = { ...catalog, providers: [{ ...catalog.providers[0]!, provider: "mystery" }] };
+  assert.deepEqual(supportedCatalog(unknown).providers, []);
+});
+
+test("two instances of one provider need the host configuration to choose", () => {
+  const raw = fixture("capabilities-full.json");
+  raw.providers.push({ ...structuredClone(raw.providers[0]), providerInstanceId: "codex-second" });
+  const ambiguous = importCapabilities(raw, { policy, now });
+  assert.deepEqual(ambiguous.catalog.providers.map(({ provider }) => provider), ["anthropic"]);
+  assert.deepEqual(ambiguous.diagnostics, ["ambiguous_instances:openai"]);
+  const chosen = importCapabilities(raw, { policy, now, instances: { openai: "codex-second" } });
+  assert.equal(chosen.catalog.providers.find(({ provider }) => provider === "openai")?.instance, "codex-second");
+});
+
+test("a model hidden by a short list is not absent until a search confirms it", () => {
+  const short = importCapabilities(fixture("capabilities-short.json"), { policy, now });
+  assert.deepEqual(short.catalog.providers.map(({ coverage }) => coverage), ["short", "short"]);
+  const hidden = route(short.catalog);
+  assert.equal(hidden.action, "refresh_catalog");
+  assert.deepEqual(hidden.reasons, ["catalog_short_list"]);
+  assert.deepEqual(hidden.excluded.map(({ role }) => role), ["astra", "opus"]);
+
+  const found = importCapabilities(fixture("capabilities-search.json"), {
+    policy, now: now + 1000, search: "gpt-6.3-astra", previous: short.catalog });
+  assert.deepEqual(found.catalog.providers[0]!.models.map(({ model }) => model), ["gpt-6.2-sol", "gpt-6.3-astra"]);
+  assert.equal(found.catalog.providers[0]!.coverage, "short");
+  const resolved = selectRoute({ policy, request, catalog: found.catalog, now: now + 1000 });
+  assert.deepEqual(resolved.excluded.map(({ role }) => role), ["opus"]);
+
+  const absent = importCapabilities(fixture("capabilities-search-absent.json"), {
+    policy, now: now + 1000, search: "gpt-6.3-astra", previous: short.catalog });
+  assert.deepEqual(absent.catalog.providers[0]!.absent, ["gpt-6.3-astra"]);
+  const afterAbsent = selectRoute({ policy, request, catalog: absent.catalog, now: now + 1000 });
+  assert.deepEqual(afterAbsent.reasons, ["catalog_short_list"]);
+  assert.deepEqual(afterAbsent.excluded.map(({ role }) => role), ["opus"]);
+  assert.ok(absent.catalog.providers[0]!.models.every(({ model }) => model !== "gpt-6.3-astra"));
+});
+
+test("a search that is cut off by the list limit does not confirm absence", () => {
+  const raw = fixture("capabilities-search-absent.json");
+  raw.providers[0].omittedModels = 5;
+  const { catalog } = importCapabilities(raw, { policy, now, search: "gpt-6.3-astra" });
+  assert.equal(catalog.providers[0]!.absent, undefined);
+});
+
+test("a stale previous catalog is not merged into a search result", () => {
+  const short = importCapabilities(fixture("capabilities-short.json"), { policy, now });
+  const later = now + 25 * 60 * 60 * 1000;
+  const { catalog } = importCapabilities(fixture("capabilities-search.json"), {
+    policy, now: later, search: "gpt-6.3-astra", previous: short.catalog });
+  assert.deepEqual(catalog.providers[0]!.models.map(({ model }) => model), ["gpt-6.3-astra"]);
+});
+
+test("a stale stored catalog asks for a refresh", () => {
+  const { catalog } = importCapabilities(fixture("capabilities-full.json"), { policy, now });
+  const decision = selectRoute({ policy, request, catalog, now: now + 24 * 60 * 60 * 1000 });
+  assert.deepEqual([decision.action, decision.reasons], ["refresh_catalog", ["catalog_stale"]]);
+});
+
+test("invalid capabilities name the failing path and nothing else", () => {
+  assert.throws(() => importCapabilities({ providers: [{ driverKind: "codex", secret: "SECRET_MARKER" }] }, { policy, now }),
+    (error: Error) => /providers\.0\.providerInstanceId/.test(error.message) && !/SECRET_MARKER/.test(error.message));
+});

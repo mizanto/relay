@@ -8,7 +8,7 @@ export type Outcome = {
 };
 
 export type NextAttempt =
-  | { action: "close" | "wait" | "stop"; reason: string; route?: never }
+  | { action: "close" | "wait" | "stop" | "refresh_catalog"; reason: string; route?: never }
   | { action: "fallback" | "escalate"; reason: string; route: ResolvedRoute };
 
 export function nextAttempt(
@@ -72,7 +72,7 @@ export function nextAttempt(
     const { routes, refresh } = inspectCandidates(
       { ...context, policy: policy.data, request: request.data }, [{ ...spec, source }],
     );
-    if (refresh) return stop(refresh);
+    if (refresh) return { action: "refresh_catalog", reason: refresh };
     if (routes[0]) {
       return { action: escalation ? "escalate" : "fallback", reason: outcome.kind, route: routes[0] };
     }

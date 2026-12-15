@@ -185,3 +185,30 @@ test("a temporary provider disable also applies to a later quality escalation", 
   assert.equal(nextAttempt({ ...context, now: now + 1 }, [primary, fallback],
     { kind: "quality_failure" }).route?.role, "astra");
 });
+
+test("catalog refresh resumes the same escalation without consuming an attempt", () => {
+  const context = structuredClone(base);
+  context.request.category = "extract_structured_data";
+  context.policy.limits.max_attempts = 2;
+  const task = policy.tasks.extract_structured_data!;
+  const started = [attempt(task.primary, "primary")];
+  const rejected = [attempt(task.escalation[0]!, "escalation")];
+  const outcome = { kind: "dispatch_rejected" } as const;
+
+  const short = structuredClone(context.catalog!);
+  const provider = short.providers.find(({ provider }) => provider === "anthropic")!;
+  provider.coverage = "short";
+  provider.models = provider.models.filter(({ model }) => model !== "claude-sonnet-5-5");
+  const snapshots = [
+    { catalog: undefined, reason: "catalog_missing" },
+    { catalog: { ...context.catalog!, observedAt: now - 86_400_000 }, reason: "catalog_stale" },
+    { catalog: short, reason: "catalog_short_list" },
+  ];
+  for (const { catalog, reason } of snapshots) {
+    assert.deepEqual(nextAttempt({ ...context, catalog }, started, outcome, rejected),
+      { action: "refresh_catalog", reason });
+    assert.deepEqual(nextAttempt(context, started, outcome, rejected), {
+      action: "escalate", reason: "dispatch_rejected", route: attempt(task.escalation[1]!, "escalation"),
+    });
+  }
+});

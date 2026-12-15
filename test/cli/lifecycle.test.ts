@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -153,6 +155,45 @@ test("shared read-only checkout changes invalidate a passing outcome", (t) => {
   writeFileSync(join(f.project, "untracked"), "new content");
   assert.equal(f.report(2, 1, "passed").reason, "checkout_changed");
   assert.equal(f.cli(["status"]).slots.length, 0);
+});
+
+test("route and status stay available while a report fingerprints a checkout", async (t) => {
+  const f = fixture(t, "read");
+  f.report(1, 1, "started");
+  const bin = join(f.directory, "bin");
+  mkdirSync(bin);
+  const marker = join(bin, "fingerprinting");
+  const resume = join(bin, "resume");
+  const git = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  writeFileSync(join(bin, "git"), `#!/bin/sh
+case "$*" in
+  *"ls-files --stage"*)
+    touch "$RELAY_TEST_MARKER"
+    while [ ! -e "$RELAY_TEST_RESUME" ]; do sleep 0.02; done
+    ;;
+esac
+exec "$RELAY_TEST_GIT" "$@"
+`, { mode: 0o700 });
+  const slow = spawn(process.execPath, [entry, "report", f.id, "--state-dir", f.directory], {
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, RELAY_TEST_GIT: git,
+      RELAY_TEST_MARKER: marker, RELAY_TEST_RESUME: resume },
+  });
+  const done = once(slow, "close");
+  let output = "";
+  slow.stdout.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; });
+  slow.stdin.end(JSON.stringify({ sequence: 2, attempt: 1, kind: "passed" }));
+  try {
+    for (let i = 0; i < 150 && !existsSync(marker) && slow.exitCode === null; i++) await delay(20);
+    assert.ok(existsSync(marker), "report reached the fingerprint subprocess");
+    assert.equal(f.cli(["route", "--policy", f.policy, "--catalog", f.catalog], f.request).action, "manual");
+    assert.equal(f.cli(["status"]).slots.length, 1);
+    assert.equal(f.cli(["release", f.id]).action, "released");
+  } finally {
+    writeFileSync(resume, "");
+    await done;
+  }
+  assert.equal(JSON.parse(output).reason, "report_out_of_order");
+  assert.equal(f.sql("SELECT count(*) AS total FROM reports WHERE sequence = 2")?.total, 0);
 });
 
 test("the database and CLI streams omit task text, credentials, and project paths outside slots", (t) => {

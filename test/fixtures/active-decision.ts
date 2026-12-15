@@ -1,7 +1,7 @@
 import { resolveCheckout } from "../../src/cli/checkout.ts";
 import { readPolicy } from "../../src/cli/policy-file.ts";
 import { readCatalog } from "../../src/cli/route.ts";
-import { withState } from "../../src/cli/state.ts";
+import { recordReservation } from "../../src/cli/state.ts";
 import { selectRoute } from "../../src/core/route.ts";
 import { requestSchema } from "../../src/core/types.ts";
 
@@ -12,7 +12,7 @@ const catalog = readCatalog(catalogPath);
 const now = Date.now();
 const checkout = resolveCheckout(request.project);
 const decision = selectRoute({ policy, request, catalog, now });
-console.log(JSON.stringify(withState(directory, (state) => state.recordDecision({
+console.log(JSON.stringify(recordReservation(directory, {
   id, checkout, category: request.category, now, decision, request,
   reservation: { access: request.access, isolation: "shared", maxChildren: 2 },
-}))));
+})));

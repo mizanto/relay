@@ -101,7 +101,8 @@ function retryRoute(state: State, id: string, lifecycle: Lifecycle,
   return stop(next.reason);
 }
 
-function transition(state: State, id: string, lifecycle: Lifecycle, report: Report, path: string, context?: Context): Result {
+function transition(state: State, id: string, lifecycle: Lifecycle, report: Report,
+  checkoutIssue?: string, context?: Context): Result {
   const { kind } = report;
   if (kind === "started") {
     state.recordAttempt(id, report.sequence, "started", lifecycle.route);
@@ -127,13 +128,9 @@ function transition(state: State, id: string, lifecycle: Lifecycle, report: Repo
   if (kind === "dispatch_rejected") state.recordAttempt(id, report.sequence, "rejected", lifecycle.route);
   if ("until" in report) state.disableProvider(lifecycle.route.provider, report.until);
 
-  if (["passed", "quality_failure", "unavailable", "model_mismatch", "cancelled"].includes(kind)
-      && lifecycle.phase !== "offered") {
-    const issue = checkoutCheck(lifecycle, path);
-    if (issue) {
-      lifecycle.phase = "closed";
-      return stop(issue);
-    }
+  if (checkoutIssue) {
+    lifecycle.phase = "closed";
+    return stop(checkoutIssue);
   }
 
   if (context) {
@@ -146,41 +143,65 @@ function transition(state: State, id: string, lifecycle: Lifecycle, report: Repo
   return kind === "passed" ? { action: "close", reason: kind } : stop(kind);
 }
 
-function processReport(state: State, id: string, report: Report, loadContext: (request: Context["request"]) => Context) {
+type ReportSnapshot = {
+  lifecycle: Lifecycle;
+  slot: NonNullable<ReturnType<State["slot"]>>;
+};
+
+function reportSnapshot(state: State, id: string, report: Report, digest: string): ReportSnapshot | (Result & { duplicate?: true }) {
   const lifecycle = state.lifecycle(id);
   if (!lifecycle) return stop("decision_not_active");
-  const digest = createHash("sha256").update(JSON.stringify(report)).digest("hex");
   const previous = state.report(id, report.sequence);
   if (previous?.digest === digest) return { ...JSON.parse(previous.result) as Result, duplicate: true };
   const slot = state.slot(id);
   if (!slot || report.attempt !== lifecycle.attempt || report.sequence !== lifecycle.sequence + 1
       || !ordered(lifecycle, report.kind)) return stop("report_out_of_order");
-  if ("until" in report && report.until <= Date.now()) return stop("invalid_disable_expiry");
+  return { lifecycle, slot };
+}
 
-  let context: Context | undefined;
+function processReport(directory: string, id: string, report: Report,
+  loadContext: (request: Context["request"]) => Omit<Context, "now">) {
+  const digest = createHash("sha256").update(JSON.stringify(report)).digest("hex");
+  const snapshot = withState(directory, (state) => reportSnapshot(state, id, report, digest));
+  if (!("lifecycle" in snapshot)) return snapshot;
+
+  let context: Omit<Context, "now"> | undefined;
   if ("request" in report) {
     try {
       const checkout = resolveCheckout(report.request.project);
-      if (checkout.id !== slot.checkoutId || requestHash(report.request, checkout.id) !== lifecycle.requestHash) {
+      if (checkout.id !== snapshot.slot.checkoutId || requestHash(report.request, checkout.id) !== snapshot.lifecycle.requestHash) {
         return stop("report_context_mismatch");
       }
       context = loadContext(report.request);
-      if (context.policy.version !== lifecycle.policyVersion) return stop("report_policy_changed");
+      if (context.policy.version !== snapshot.lifecycle.policyVersion) return stop("report_policy_changed");
     } catch {
       return stop("report_context_invalid");
     }
   }
 
-  if (report.kind === "catalog_refreshed" && lifecycle.pending === "invalid_request"
-      && lifecycle.optionsRejectedAt !== undefined
-      && (context?.catalog?.observedAt ?? 0) <= lifecycle.optionsRejectedAt) {
-    return { action: "refresh_catalog", reason: context?.catalog ? "catalog_predates_rejection" : "catalog_missing",
-      attempt: lifecycle.attempt };
-  }
+  const checkoutIssue = snapshot.lifecycle.phase !== "offered"
+      && ["passed", "quality_failure", "unavailable", "model_mismatch", "cancelled"].includes(report.kind)
+    ? checkoutCheck(snapshot.lifecycle, snapshot.slot.path) : undefined;
 
-  const result = transition(state, id, lifecycle, report, slot.path, context);
-  state.saveReport(id, { ...lifecycle, sequence: report.sequence }, report.kind, digest, result);
-  return result;
+  return withState(directory, (state) => {
+    const current = reportSnapshot(state, id, report, digest);
+    if (!("lifecycle" in current)) return current;
+    const { lifecycle, slot } = current;
+    if (lifecycle.phase !== snapshot.lifecycle.phase || lifecycle.attempt !== snapshot.lifecycle.attempt
+        || lifecycle.sequence !== snapshot.lifecycle.sequence || slot.checkoutId !== snapshot.slot.checkoutId
+        || slot.path !== snapshot.slot.path) return stop("report_out_of_order");
+    const now = Date.now();
+    if ("until" in report && report.until <= now) return stop("invalid_disable_expiry");
+    if (report.kind === "catalog_refreshed" && lifecycle.pending === "invalid_request"
+        && lifecycle.optionsRejectedAt !== undefined
+        && (context?.catalog?.observedAt ?? 0) <= lifecycle.optionsRejectedAt) {
+      return { action: "refresh_catalog", reason: context?.catalog ? "catalog_predates_rejection" : "catalog_missing",
+        attempt: lifecycle.attempt };
+    }
+    const result = transition(state, id, lifecycle, report, checkoutIssue, context && { ...context, now });
+    state.saveReport(id, { ...lifecycle, sequence: report.sequence }, report.kind, digest, result);
+    return result;
+  });
 }
 
 export function runReport(args: string[]): number {
@@ -201,12 +222,11 @@ export function runReport(args: string[]): number {
     }
     if (!report.success) return printResult(stop("report_invalid"));
     const { policy, catalog } = values;
-    return printResult(withState(values["state-dir"] ?? defaultStateDirectory(), (state) =>
-      processReport(state, id, report.data, (request) => {
-        if (!policy || !catalog) throw new Error("Missing routing context");
-        return { request, now: Date.now(), policy: readPolicy(policy), catalog: readCatalog(catalog),
-          hosts: readHostConfig(join(dirname(policy), "hosts.toml")) };
-      })));
+    return printResult(processReport(values["state-dir"] ?? defaultStateDirectory(), id, report.data, (request) => {
+      if (!policy || !catalog) throw new Error("Missing routing context");
+      return { request, policy: readPolicy(policy), catalog: readCatalog(catalog),
+        hosts: readHostConfig(join(dirname(policy), "hosts.toml")) };
+    }));
   } catch (error) {
     return commandFailure(error, "invalid_arguments");
   }

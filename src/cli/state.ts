@@ -82,7 +82,24 @@ type DecisionRecord = {
   id: string; checkout: Checkout; category: string; now: number; decision: Decision;
   reservation?: Reservation;
   request?: Request;
+  fingerprint?: GitFingerprint;
 };
+
+function needsFingerprint(checkout: Checkout, reservation?: Reservation): boolean {
+  return checkout.git && reservation?.access === "read" && reservation.isolation === "shared";
+}
+
+export function recordReservation(directory: string, record: DecisionRecord & { reservation: Reservation }): Decision {
+  let fingerprint: GitFingerprint | undefined;
+  if (record.decision.action === "delegate" && needsFingerprint(record.checkout, record.reservation)) {
+    try {
+      fingerprint = fingerprintCheckout(record.checkout.path);
+    } catch {
+      // The transaction below records a stop if a required fingerprint is missing.
+    }
+  }
+  return withState(directory, (state) => state.recordDecision({ ...record, fingerprint }));
+}
 
 // State is used inside the synchronous BEGIN IMMEDIATE scope owned by withState.
 export class State {
@@ -92,21 +109,14 @@ export class State {
     this.#db = db;
   }
 
-  recordDecision({ id, checkout, category, now, reservation, decision, request }: DecisionRecord): Decision {
+  recordDecision({ id, checkout, category, now, reservation, decision, request, fingerprint }: DecisionRecord): Decision {
     const writer = reservation?.access === "write" && reservation.isolation === "shared";
     if (decision.action === "delegate") {
       const denied = !reservation ? "slot_required" : this.#slotConflict(checkout, writer, reservation.maxChildren);
       if (denied) decision = { action: "stop", reasons: [denied], excluded: [] };
     }
-    let fingerprint: GitFingerprint | undefined;
-    if (decision.action === "delegate" && checkout.git && reservation?.access === "read"
-        && reservation.isolation === "shared") {
-      try {
-        fingerprint = fingerprintCheckout(checkout.path);
-        if (!fingerprint) throw new Error("Git checkout disappeared");
-      } catch {
-        decision = { action: "stop", reasons: ["fingerprint_unavailable"], excluded: [] };
-      }
+    if (decision.action === "delegate" && needsFingerprint(checkout, reservation) && !fingerprint) {
+      decision = { action: "stop", reasons: ["fingerprint_unavailable"], excluded: [] };
     }
     this.#db.prepare("INSERT INTO decisions VALUES (?, ?, ?, ?, ?)")
       .run(id, checkout.id, category, now, JSON.stringify(decision));

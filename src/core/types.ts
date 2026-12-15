@@ -25,6 +25,7 @@ const modelSchema = z.strictObject({
   tools: z.array(name).optional(),
   inputs: z.array(name).optional(),
   standardSpeed: z.boolean(),
+  speedOption: z.boolean().optional(),
   access: z.enum(["subscription", "paid", "unknown"]),
   quotaGroup: name.optional(),
 });
@@ -34,6 +35,7 @@ const providerSchema = z.strictObject({
   instance: name,
   account: name.optional(),
   coverage: z.enum(["complete", "short"]),
+  absent: z.array(name).optional(),
   models: z.array(modelSchema).refine(
     (models) => new Set(models.map(({ model }) => model)).size === models.length,
     "Duplicate model IDs",

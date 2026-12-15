@@ -11,7 +11,8 @@ import { resolveCheckout } from "./checkout.ts";
 import { fingerprintCheckout } from "./git-fingerprint.ts";
 import { readHostConfig } from "./host-config.ts";
 import { readPolicy } from "./policy-file.ts";
-import { asDryRun, readCatalog } from "./route.ts";
+import { asDryRun } from "./route.ts";
+import { defaultHost, explicitCatalog, storedCatalog } from "./catalog-source.ts";
 import { defaultStateDirectory, requestHash, withState, type Lifecycle, type State } from "./state.ts";
 import { commandFailure, decisionId, printResult, stateDirectoryOption } from "./status.ts";
 
@@ -75,9 +76,17 @@ function offer(lifecycle: Lifecycle, route: ResolvedRoute, reason: string, conte
   return { action: display.action, reason, reasons: display.reasons, attempt: lifecycle.attempt, route };
 }
 
+// Each transition of each attempt may refresh the catalog once. A second need ends the decision.
 function refresh(lifecycle: Lifecycle, pending: NonNullable<Lifecycle["pending"]>, reason: string): Result {
+  const key = `${lifecycle.attempt}:${pending}`;
+  if (lifecycle.refreshed === key) {
+    lifecycle.phase = "closed";
+    lifecycle.pending = undefined;
+    return stop("catalog_refresh_failed");
+  }
   lifecycle.phase = "refresh";
   lifecycle.pending = pending;
+  lifecycle.refreshRequested = key;
   return { action: "refresh_catalog", reason, attempt: lifecycle.attempt };
 }
 
@@ -134,7 +143,10 @@ function transition(state: State, id: string, lifecycle: Lifecycle, report: Repo
   }
 
   if (context) {
-    if (kind === "catalog_refreshed" && lifecycle.pending) return retryRoute(state, id, lifecycle, lifecycle.pending, context);
+    if (kind === "catalog_refreshed" && lifecycle.pending) {
+      lifecycle.refreshed = lifecycle.refreshRequested;
+      return retryRoute(state, id, lifecycle, lifecycle.pending, context);
+    }
     if (kind === "dispatch_rejected" || kind === "unavailable" || kind === "quality_failure") {
       return retryRoute(state, id, lifecycle, kind, context);
     }
@@ -160,7 +172,7 @@ function reportSnapshot(state: State, id: string, report: Report, digest: string
 }
 
 function processReport(directory: string, id: string, report: Report,
-  loadContext: (request: Context["request"]) => Omit<Context, "now">) {
+  loadContext: (request: Context["request"], checkoutId: string) => Omit<Context, "now">) {
   const digest = createHash("sha256").update(JSON.stringify(report)).digest("hex");
   const snapshot = withState(directory, (state) => reportSnapshot(state, id, report, digest));
   if (!("lifecycle" in snapshot)) return snapshot;
@@ -172,7 +184,7 @@ function processReport(directory: string, id: string, report: Report,
       if (checkout.id !== snapshot.slot.checkoutId || requestHash(report.request, checkout.id) !== snapshot.lifecycle.requestHash) {
         return stop("report_context_mismatch");
       }
-      context = loadContext(report.request);
+      context = loadContext(report.request, checkout.id);
       if (context.policy.version !== snapshot.lifecycle.policyVersion) return stop("report_policy_changed");
     } catch {
       return stop("report_context_invalid");
@@ -195,8 +207,10 @@ function processReport(directory: string, id: string, report: Report,
     if (report.kind === "catalog_refreshed" && lifecycle.pending === "invalid_request"
         && lifecycle.optionsRejectedAt !== undefined
         && (context?.catalog?.observedAt ?? 0) <= lifecycle.optionsRejectedAt) {
-      return { action: "refresh_catalog", reason: context?.catalog ? "catalog_predates_rejection" : "catalog_missing",
-        attempt: lifecycle.attempt };
+      const result = stop(context?.catalog ? "catalog_predates_rejection" : "catalog_missing");
+      lifecycle.phase = "closed";
+      state.saveReport(id, { ...lifecycle, sequence: report.sequence }, report.kind, digest, result);
+      return result;
     }
     const result = transition(state, id, lifecycle, report, checkoutIssue, context && { ...context, now });
     state.saveReport(id, { ...lifecycle, sequence: report.sequence }, report.kind, digest, result);
@@ -207,7 +221,7 @@ function processReport(directory: string, id: string, report: Report,
 export function runReport(args: string[]): number {
   try {
     const { values, positionals } = parseArgs({
-      args, options: { ...stateDirectoryOption, policy: { type: "string" }, catalog: { type: "string" } },
+      args, options: { ...stateDirectoryOption, policy: { type: "string" }, catalog: { type: "string" }, host: { type: "string" } },
       allowPositionals: true,
     });
     const [id] = positionals;
@@ -222,9 +236,12 @@ export function runReport(args: string[]): number {
     }
     if (!report.success) return printResult(stop("report_invalid"));
     const { policy, catalog } = values;
-    return printResult(processReport(values["state-dir"] ?? defaultStateDirectory(), id, report.data, (request) => {
-      if (!policy || !catalog) throw new Error("Missing routing context");
-      return { request, policy: readPolicy(policy), catalog: readCatalog(catalog),
+    const directory = values["state-dir"] ?? defaultStateDirectory();
+    return printResult(processReport(directory, id, report.data, (request, checkoutId) => {
+      if (!policy) throw new Error("Missing routing context");
+      const source = catalog ? explicitCatalog(catalog)
+        : withState(directory, (state) => storedCatalog(state, { host: values.host ?? defaultHost, projectId: checkoutId }));
+      return { request, policy: readPolicy(policy), catalog: source.catalog,
         hosts: readHostConfig(join(dirname(policy), "hosts.toml")) };
     }));
   } catch (error) {

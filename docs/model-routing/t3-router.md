@@ -143,7 +143,7 @@ The agent adds `task` and `title` to `dispatch`, then calls `delegate_task`. Ins
 
 ### Running the local dry run
 
-Use Node 24 and run `npm ci` and `npm run build` from the repository. The built command takes the request above on stdin. Pass the paths to the policy and normalized catalog explicitly.
+Use Node 24 and run `npm ci` and `npm run build` from the repository. The built command takes the request above on stdin. Pass the policy path, and pass a normalized catalog explicitly with `--catalog` or let the command use the catalog stored by `relay catalog import`.
 
 ```sh
 ./dist/cli/main.js route --policy config/policy.toml --catalog /path/to/catalog.json < request.json
@@ -175,7 +175,18 @@ For a follow-up attempt, the core consumes normalized outcomes. A passing check 
 
 ## Catalog
 
-The T3 adapter stores a catalog per host and project for 24 hours, together with the T3, Codex, and Claude Code versions. The agent obtains it through `orchestrator_capabilities` and imports only the instances and models named in the policy with `relay catalog import`.
+The T3 adapter stores a catalog per host and project for 24 hours, together with the T3, Codex, and Claude Code versions. The agent obtains it through `orchestrator_capabilities` and imports it with `relay catalog import`. Relay keeps only the instances and models named in the policy and drops every other field.
+
+```sh
+relay catalog import --policy PATH --project PATH [--host ID] [--search MODEL] \
+  [--t3-version V] [--codex-version V] [--claude-version V] [--state-dir PATH] < capabilities.json
+```
+
+The command reads the raw `orchestrator_capabilities` result from stdin and prints a short summary. `--host` defaults to `local`, and the stored catalog is keyed by host and by the project's checkout. The result lacks versions, tools, input formats, and billing details, so Relay takes versions from the flags, leaves `tools` and `inputs` absent, and relies on `hosts.toml` for billing. `route` and `report` use the stored catalog for the request's project. `--catalog PATH` replaces it explicitly.
+
+- **Reduction.** A T3 driver without an entry in the adapter's table is excluded, and so is an instance that can't run child tasks or lists no models. If one provider has several instances, `hosts.toml` picks one. Otherwise Relay drops the provider and reports `ambiguous_instances`. The effort and speed options come from the driver table. A model without the effort option has no efforts. A model with a speed option qualifies only if the option offers its standard value.
+- **Short list.** A result with `omittedModels` marks the provider's coverage as short, and a policy model missing from it isn't absent. Relay returns `refresh_catalog` with `catalog_short_list` and `refresh.search`, the model IDs to search for. Import each search result with `--search MODEL`. The result merges into the stored catalog, and only a search that finds nothing and has no omitted matches confirms absence.
+- **Bounded refresh.** Each distinct problem allows one refresh. If a catalog was imported after the request and the same problem remains, `route` returns `stop` with `catalog_refresh_failed`. In `report`, each transition of each attempt allows one refresh, and a second need closes the decision with `catalog_refresh_failed`. A catalog that predates an options rejection closes it with `catalog_predates_rejection`.
 
 A stored catalog avoids repeating this output for every task. Since the agent copies the data, Relay treats it as a hint and relies on T3's validation at dispatch. If one refresh doesn't resolve the problem, Relay returns `stop`. Refresh it after a version change, expiry, or a `model_unavailable` response. A Relay-owned MCP client with read-only access could later remove the copying step, but it would need separate user authorization.
 

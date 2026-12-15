@@ -169,13 +169,59 @@ test("invalid options wait for a catalog refresh without counting a launch", (t)
   const f = fixture(t);
   assert.equal(f.report(1, 1, "invalid_request").action, "refresh_catalog");
   assert.equal(f.report(2, 1, "started").reason, "report_out_of_order");
-  assert.equal(f.report(2, 1, "catalog_refreshed", { request: f.request }).reason, "catalog_predates_rejection");
   const refreshed = JSON.parse(readFileSync(f.catalog, "utf8"));
   writeFileSync(f.catalog, JSON.stringify({ ...refreshed, observedAt: Date.now() }));
   assert.equal(f.report(2, 1, "catalog_refreshed", { request: f.request }).route.source, "primary");
   assert.deepEqual(f.report(3, 2, "invalid_request"), { action: "stop", reason: "options_rejected" });
   assert.equal(f.sql("SELECT count(*) AS total FROM attempts")?.total, 0);
   assert.equal(f.cli(["status"]).slots.length, 0);
+});
+
+test("an options rejection followed by a catalog that predates it stops", (t) => {
+  const f = fixture(t);
+  assert.equal(f.report(1, 1, "invalid_request").action, "refresh_catalog");
+  assert.deepEqual(f.report(2, 1, "catalog_refreshed", { request: f.request }),
+    { action: "stop", reason: "catalog_predates_rejection" });
+  assert.equal(f.cli(["status"]).slots.length, 0);
+});
+
+test("every transition may refresh the catalog once and then stops", (t) => {
+  const missing = (f: ReturnType<typeof fixture>) => f.catalog + ".missing";
+  const scenarios: Array<[string, (f: ReturnType<typeof fixture>) => unknown]> = [
+    ["dispatch_rejected", (f) => f.report(1, 1, "dispatch_rejected",
+      { cause: "model_unavailable", request: f.request }, missing(f))],
+    ["unavailable", (f) => {
+      f.report(1, 1, "started");
+      return f.report(2, 1, "unavailable", { cause: "quota_exhausted", stopped: true,
+        until: Date.now() + 60_000, request: f.request }, missing(f));
+    }],
+    ["quality_failure", (f) => {
+      f.report(1, 1, "started");
+      return f.report(2, 1, "quality_failure", { request: f.request }, missing(f));
+    }],
+  ];
+  for (const [name, begin] of scenarios) {
+    const f = fixture(t);
+    assert.equal((begin(f) as { action: string }).action, "refresh_catalog", name);
+    const sequence = name === "dispatch_rejected" ? 2 : 3;
+    const result = f.report(sequence, 1, "catalog_refreshed", { request: f.request }, missing(f));
+    assert.deepEqual(result, { action: "stop", reason: "catalog_refresh_failed" }, name);
+    assert.equal(f.cli(["status"]).slots.length, 0, name);
+    assert.equal(f.report(sequence + 1, 1, "catalog_refreshed", { request: f.request }, missing(f)).reason,
+      "report_out_of_order", name);
+  }
+});
+
+test("reports use the stored catalog unless --catalog replaces it", (t) => {
+  const f = fixture(t);
+  const raw = JSON.parse(readFileSync(new URL("../fixtures/t3/capabilities-full.json", import.meta.url), "utf8"));
+  const stored = (sequence: number, kind: string, fields: object = {}) =>
+    f.cli(["report", f.id, "--policy", f.policy], { sequence, attempt: 1, kind, ...fields });
+  assert.equal(f.cli(["catalog", "import", "--policy", f.policy, "--project", f.project], raw).action, "imported");
+  const rejected = stored(1, "dispatch_rejected", { cause: "model_unavailable", request: f.request });
+  assert.equal(rejected.action, "manual");
+  assert.equal(rejected.route.source, "fallback");
+  assert.equal(rejected.route.instance, "claude");
 });
 
 test("shared read-only checkout changes invalidate a passing outcome", (t) => {

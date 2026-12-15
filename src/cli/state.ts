@@ -3,7 +3,8 @@ import { accessSync, constants, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Decision, Request, ResolvedRoute } from "../core/types.ts";
+import { catalogSchema, type Catalog, type Decision, type Request, type ResolvedRoute } from "../core/types.ts";
+import type { ClientVersions } from "../adapters/t3/catalog.ts";
 import type { Checkout } from "./checkout.ts";
 import { fingerprintCheckout, type GitFingerprint } from "./git-fingerprint.ts";
 
@@ -56,6 +57,14 @@ const schema = `
     decision_id TEXT NOT NULL REFERENCES lifecycles(decision_id), sequence INTEGER NOT NULL,
     kind TEXT NOT NULL, digest TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY (decision_id, sequence)
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS catalogs (
+    host TEXT NOT NULL, project_id TEXT NOT NULL, imported_at INTEGER NOT NULL,
+    catalog TEXT NOT NULL, versions TEXT NOT NULL, PRIMARY KEY (host, project_id)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS catalog_refreshes (
+    host TEXT NOT NULL, project_id TEXT NOT NULL, signature TEXT NOT NULL, requested_at INTEGER NOT NULL,
+    PRIMARY KEY (host, project_id)
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS provider_disables (
     provider TEXT PRIMARY KEY, until INTEGER NOT NULL
   ) STRICT;
@@ -71,8 +80,12 @@ export type Lifecycle = {
   fingerprint?: GitFingerprint;
   pending?: "invalid_request" | "dispatch_rejected" | "unavailable" | "quality_failure";
   optionsRejectedAt?: number;
+  refreshRequested?: string;
+  refreshed?: string;
   hold?: "unknown" | "permission_denied";
 };
+
+export type StoredCatalog = { catalog: Catalog; importedAt: number; versions: ClientVersions };
 
 export function requestHash(request: Request, checkoutId: string): string {
   return createHash("sha256").update(JSON.stringify({ ...request, project: checkoutId })).digest("hex");
@@ -226,6 +239,37 @@ export class State {
 
   #deleteSlot(id: string): boolean {
     return this.#db.prepare("DELETE FROM slots WHERE decision_id = ?").run(id).changes !== 0;
+  }
+
+  catalog(host: string, projectId: string): StoredCatalog | undefined {
+    const row = this.#db.prepare("SELECT imported_at, catalog, versions FROM catalogs WHERE host = ? AND project_id = ?")
+      .get(host, projectId);
+    if (!row) return undefined;
+    try {
+      const catalog = catalogSchema.parse(JSON.parse(row.catalog as string));
+      return { catalog, importedAt: row.imported_at as number, versions: JSON.parse(row.versions as string) as ClientVersions };
+    } catch {
+      return undefined;
+    }
+  }
+
+  saveCatalog(host: string, projectId: string, catalog: Catalog, versions: ClientVersions, importedAt: number): void {
+    this.#db.prepare("INSERT OR REPLACE INTO catalogs VALUES (?, ?, ?, ?, ?)")
+      .run(host, projectId, importedAt, JSON.stringify(catalog), JSON.stringify(versions));
+  }
+
+  refreshTicket(host: string, projectId: string): { signature: string; requestedAt: number } | undefined {
+    const row = this.#db.prepare("SELECT signature, requested_at FROM catalog_refreshes WHERE host = ? AND project_id = ?")
+      .get(host, projectId);
+    return row && { signature: row.signature as string, requestedAt: row.requested_at as number };
+  }
+
+  saveRefreshTicket(host: string, projectId: string, signature: string, requestedAt: number): void {
+    this.#db.prepare("INSERT OR REPLACE INTO catalog_refreshes VALUES (?, ?, ?, ?)").run(host, projectId, signature, requestedAt);
+  }
+
+  clearRefreshTicket(host: string, projectId: string): void {
+    this.#db.prepare("DELETE FROM catalog_refreshes WHERE host = ? AND project_id = ?").run(host, projectId);
   }
 
   enableProvider(provider: string): void {

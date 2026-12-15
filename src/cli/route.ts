@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { applyBillingGate } from "../core/billing.ts";
 import { parseArgs } from "node:util";
 import { selectRoute } from "../core/route.ts";
-import { catalogSchema, requestSchema, type Catalog, type Decision, type Request } from "../core/types.ts";
+import { requestSchema, type Decision, type Request } from "../core/types.ts";
+import { boundRefresh, defaultHost, explicitCatalog, storedCatalog, type RefreshHint } from "./catalog-source.ts";
 import { resolveCheckout } from "./checkout.ts";
 import { readHostConfig } from "./host-config.ts";
 import { defaultStateDirectory, StateError, withState } from "./state.ts";
@@ -26,25 +27,10 @@ function readRequest(): Request {
   return request.data;
 }
 
-export function readCatalog(path: string): Catalog | undefined {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
-    throw new Error("Cannot read catalog");
-  }
+export { readCatalog } from "./catalog-source.ts";
 
-  const catalog = catalogSchema.safeParse(parseJson(text, "catalog"));
-  if (!catalog.success) {
-    const issues = catalog.error.issues.map(({ path, message }) => `${path.join(".") || "catalog"}: ${message}`);
-    throw new Error(`Invalid catalog: ${issues.join("; ")}`);
-  }
-  return catalog.data;
-}
-
-function printDecision(decision: Decision, decisionId = randomUUID()): void {
-  console.log(JSON.stringify({ decisionId, ...decision }));
+function printDecision(decision: Decision, decisionId = randomUUID(), extra: object = {}): void {
+  console.log(JSON.stringify({ decisionId, ...decision, ...extra }));
 }
 
 export function asDryRun(decision: Decision): Decision {
@@ -54,7 +40,7 @@ export function asDryRun(decision: Decision): Decision {
 function routeOptions(args: string[]) {
   try {
     return parseArgs({
-      args, options: { policy: { type: "string" }, catalog: { type: "string" },
+      args, options: { policy: { type: "string" }, catalog: { type: "string" }, host: { type: "string" },
         json: { type: "boolean" }, "state-dir": { type: "string" } },
     }).values;
   } catch {
@@ -65,7 +51,7 @@ function routeOptions(args: string[]) {
 export function runRoute(args: string[]): number {
   try {
     const values = routeOptions(args);
-    if (!values.policy || !values.catalog) throw new Error("relay route requires --policy and --catalog paths");
+    if (!values.policy) throw new Error("relay route requires a --policy path");
 
     const request = readRequest();
     let policy;
@@ -76,7 +62,7 @@ export function runRoute(args: string[]): number {
       throw error;
     }
 
-    const catalog = readCatalog(values.catalog);
+    const explicit = values.catalog ? explicitCatalog(values.catalog) : undefined;
     const now = Date.now();
     const hosts = readHostConfig(join(dirname(values.policy), "hosts.toml"));
     const id = randomUUID();
@@ -88,19 +74,25 @@ export function runRoute(args: string[]): number {
       return 0;
     }
     let recommendation: Decision | undefined;
+    const scope = { host: values.host ?? defaultHost, projectId: checkout.id };
     try {
+      let hint: RefreshHint | undefined;
       const decision = withState(values["state-dir"] ?? defaultStateDirectory(), (state) => {
-        recommendation = selectRoute({ policy, request, catalog, now,
+        const source = explicit ?? storedCatalog(state, scope);
+        const selected = selectRoute({ policy, request, catalog: source.catalog, now,
           availability: { disabledUntil: state.disabledUntil(now) } });
+        const bounded = boundRefresh(state, scope, selected, source.importedAt, policy, now);
+        recommendation = bounded.decision;
+        hint = bounded.hint;
         const gated = applyBillingGate(recommendation, hosts, now);
         const dryRun = recommendation.action === "delegate" ? asDryRun(gated) : gated;
         return state.recordDecision({ id, checkout, now,
           category: Object.hasOwn(policy.tasks, request.category) ? request.category : "unknown",
           decision: dryRun });
       });
-      printDecision(decision, id);
+      printDecision(decision, id, hint ? { refresh: hint } : {});
     } catch (error) {
-      const local = recommendation ?? selectRoute({ policy, request, catalog, now });
+      const local = recommendation ?? selectRoute({ policy, request, catalog: explicit?.catalog, now });
       if (local.action === "direct") {
         printDecision({ ...local, reasons: [...local.reasons, "state_unavailable"] }, id);
       } else {

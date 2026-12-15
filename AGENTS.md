@@ -16,6 +16,19 @@ Example: `docs(routing): document the T3 handoff`
 
 Relay is a user-level model router for coding agents. Use T3 Code for the first integration and keep the routing policy independent of any client. Read [the architecture](docs/model-routing/README.md) and [the MVP plan](docs/model-routing/mvp.md) before changing architecture or scope.
 
+## Code navigation
+
+Use graft to find code before searching or reading whole files. Load its MCP tools once per session when they are available. Otherwise, use the `graft` CLI.
+
+| Need | MCP tool | CLI |
+| --- | --- | --- |
+| Find how or where something works | `graft_find_code` | `graft ask "<question>" --source` |
+| See a file's API | `graft_file_api` | `graft skeleton <file>` |
+| Find callers before changing a shared symbol | `graft_trace_calls` | `graft callers <symbol>` |
+| Find every occurrence | `graft_find_all` | `graft grep <pattern>` |
+
+Then read only the line ranges you need. Open a file directly when you already know the location. Use text search and direct reads for documentation, configuration, and exact strings. If graft is unavailable or returns no useful result, continue with text search. Keep `graft/` out of commits, and don't run `graft build --deep` because it requires an LLM provider and may use a paid API.
+
 ## Temporary model routing guidance
 
 Use these preferences when a model can be chosen for a new task or when delegation is already authorized. For an active session, handle small tasks directly. Choose the most specific applicable row in the [full routing policy](docs/model-routing/policy.md) when this summary leaves a choice unclear. If the two differ, follow the full policy.

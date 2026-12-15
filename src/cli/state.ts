@@ -85,6 +85,8 @@ export type Lifecycle = {
   refreshRequested?: string;
   refreshed?: string;
   hold?: "unknown" | "permission_denied";
+  /** The phase before an unknown outcome held the decision. A launch that was never confirmed can still start. */
+  heldFrom?: "offered" | "running";
 };
 
 export type StoredCatalog = { catalog: Catalog; importedAt: number; versions: ClientVersions };

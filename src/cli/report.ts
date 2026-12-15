@@ -53,7 +53,9 @@ function ordered(lifecycle: Lifecycle, kind: Report["kind"]): boolean {
       return kind === "catalog_refreshed";
     case "held":
       return kind === "cancelled" || kind === "model_mismatch"
-        || (lifecycle.hold === "unknown" && ["unavailable", "passed", "quality_failure", "permission_denied"].includes(kind));
+        || (lifecycle.hold === "unknown" && ["unavailable", "passed", "quality_failure", "permission_denied"].includes(kind))
+        // The launch response was lost and the child was found later, so the same attempt starts once.
+        || (lifecycle.hold === "unknown" && lifecycle.heldFrom === "offered" && kind === "started");
     default:
       return false;
   }
@@ -126,12 +128,15 @@ function transition(state: State, id: string, lifecycle: Lifecycle, report: Repo
   if (kind === "started") {
     state.recordAttempt(id, report.sequence, "started", lifecycle.route);
     lifecycle.phase = "running";
+    lifecycle.hold = undefined;
+    lifecycle.heldFrom = undefined;
     return { action: "wait", reason: kind, attempt: lifecycle.attempt };
   }
   if (kind === "in_progress" || kind === "wait_timeout" || kind === "approval_required" || kind === "check_required") {
     return { action: "wait", reason: kind, attempt: lifecycle.attempt };
   }
   if (kind === "unknown" || (kind === "permission_denied" && lifecycle.phase !== "offered")) {
+    if (lifecycle.phase === "offered" || lifecycle.phase === "running") lifecycle.heldFrom = lifecycle.phase;
     lifecycle.phase = "held";
     lifecycle.hold = kind;
     return stop(kind);

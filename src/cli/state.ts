@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { accessSync, constants, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Decision, Request, ResolvedRoute } from "../core/types.ts";
 import type { Checkout } from "./checkout.ts";
@@ -85,6 +85,11 @@ type DecisionRecord = {
   fingerprint?: GitFingerprint;
 };
 
+function containsPath(parent: string, child: string): boolean {
+  const offset = relative(parent, child);
+  return !isAbsolute(offset) && offset !== ".." && !offset.startsWith(`..${sep}`);
+}
+
 function needsFingerprint(checkout: Checkout, reservation?: Reservation): boolean {
   return checkout.git && reservation?.access === "read" && reservation.isolation === "shared";
 }
@@ -136,10 +141,14 @@ export class State {
   #slotConflict(checkout: Checkout, writer: boolean, maxChildren: number): string | undefined {
     const count = this.#db.prepare("SELECT count(*) AS total FROM slots").get()?.total as number;
     if (count >= Math.min(maxChildren, 2)) return "child_limit";
-    const occupied = this.#db.prepare(
-      "SELECT writer FROM slots WHERE checkout_id = ? AND (? = 1 OR writer = 1)",
-    ).get(checkout.id, Number(!checkout.git));
-    if (occupied && !checkout.git) return "outside_git_child_limit";
+    if (!checkout.git) {
+      const occupied = this.#db.prepare("SELECT checkout_path FROM slots WHERE outside_git = 1").all();
+      if (occupied.some(({ checkout_path }) => {
+        const path = checkout_path as string;
+        return containsPath(path, checkout.path) || containsPath(checkout.path, path);
+      })) return "outside_git_child_limit";
+    }
+    const occupied = this.#db.prepare("SELECT writer FROM slots WHERE checkout_id = ? AND writer = 1").get(checkout.id);
     if (occupied && writer) return "checkout_writer_limit";
     return undefined;
   }

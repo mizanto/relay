@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -45,6 +45,32 @@ test("20 competing readers acquire exactly two Git slots or one outside Git", as
       start(join(dir, `state-${limit}`), project, String(i), "read").result));
     assert.equal(actions.filter((action) => action === "delegate").length, limit);
   }
+});
+
+test("outside Git, ancestors and descendants conflict in either order", async (t) => {
+  const { dir } = fixture(t);
+  const parent = join(dir, "Folder");
+  const child = join(parent, "nested");
+  const sibling = join(dir, "FolderSibling");
+  mkdirSync(child, { recursive: true });
+  mkdirSync(sibling);
+  for (const [index, [first, second]] of ([[parent, child], [child, parent]] as const).entries()) {
+    const state = join(dir, `outside-${index}`);
+    assert.equal(await start(state, first, "first", "read").result, "delegate");
+    assert.equal(await start(state, second, "second", "read").result, "stop");
+    assert.equal(await start(state, sibling, "sibling", "read").result, "delegate");
+  }
+});
+
+test("outside Git, case aliases use the same path on case-insensitive volumes", async (t) => {
+  const { dir, state } = fixture(t);
+  const parent = join(dir, "Folder");
+  const child = join(parent, "Nested");
+  const alias = join(dir, "folder", "nested");
+  mkdirSync(child, { recursive: true });
+  if (!existsSync(alias)) return t.skip("Test volume is case-sensitive");
+  assert.equal(await start(state, child, "first", "read").result, "delegate");
+  assert.equal(await start(state, alias, "alias", "read").result, "stop");
 });
 
 test("killing the writer leaves a usable database and a retained writer slot", async (t) => {

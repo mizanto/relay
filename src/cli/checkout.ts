@@ -17,14 +17,14 @@ export function projectId(path: string): string {
 }
 
 export function resolveCheckout(project: string): Checkout {
-  let path = realpathSync(project);
+  let path = realpathSync.native(project);
   if (!statSync(path).isDirectory()) throw new Error("Project must be a directory");
   const result = spawnSync("git", ["-C", path, "rev-parse", "--show-toplevel"], {
     encoding: "utf8", env: gitEnvironment(), timeout: 5000,
   });
   const git = result.status === 0;
   if (git) {
-    path = realpathSync(result.stdout.replace(/\n$/, ""));
+    path = realpathSync.native(result.stdout.replace(/\n$/, ""));
   } else if (result.error || !result.stderr?.startsWith("fatal: not a git repository")) {
     throw new Error("Cannot determine Git checkout");
   }

@@ -213,6 +213,7 @@ version = "2026-12-15.1"
 max_children = 2
 max_depth = 1
 max_attempts = 3
+forbidden_models = ["fable", "gpt-6-fable"]
 
 [providers.openai]
 [providers.anthropic]
@@ -221,22 +222,27 @@ max_attempts = 3
 provider = "openai"
 model = "gpt-6.2-sol"
 max_effort = "high"
+inputs = ["text"]
 
 [roles.astra]
 provider = "openai"
 model = "gpt-6.3-astra"
 max_effort = "medium"
+inputs = ["text"]
 
 [roles.sonnet]
 provider = "anthropic"
 model = "claude-sonnet-5-5"
 max_effort = "high"
+inputs = ["text", "image"]
 
 [tasks.implement_feature]
 row = 20
+label = "Implement a feature"
 primary = { role = "sol", effort = "medium" }
 fallback = [{ role = "sonnet", effort = "medium" }]
 escalation = [{ role = "sol", effort = "high" }]
+human_review = false
 ```
 
 ```toml

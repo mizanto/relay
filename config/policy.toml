@@ -1,0 +1,340 @@
+version = "2026-12-15.1"
+
+[limits]
+max_children = 2
+max_depth = 1
+max_attempts = 3
+forbidden_models = ["fable", "gpt-6-fable"]
+
+[providers.openai]
+[providers.anthropic]
+
+[roles.luna]
+provider = "openai"
+model = "gpt-6-luna"
+max_effort = "high"
+inputs = ["text"]
+
+[roles.terra]
+provider = "openai"
+model = "gpt-6.1-terra"
+max_effort = "high"
+inputs = ["text", "image"]
+
+[roles.sol]
+provider = "openai"
+model = "gpt-6.2-sol"
+max_effort = "high"
+inputs = ["text"]
+
+[roles.astra]
+provider = "openai"
+model = "gpt-6.3-astra"
+max_effort = "medium"
+inputs = ["text"]
+
+[roles.haiku]
+provider = "anthropic"
+model = "claude-haiku-5-5"
+max_effort = "high"
+inputs = ["text"]
+
+[roles.sonnet]
+provider = "anthropic"
+model = "claude-sonnet-5-5"
+max_effort = "high"
+inputs = ["text", "image"]
+
+[roles.opus]
+provider = "anthropic"
+model = "claude-opus-5-5"
+max_effort = "high"
+inputs = ["text"]
+
+[tasks.find_files_and_symbols]
+row = 1
+label = "Find files and symbols"
+primary = { role = "luna", effort = "low" }
+fallback = [{ role = "haiku", effort = "low" }]
+escalation = [{ role = "terra", effort = "medium" }]
+human_review = false
+
+[tasks.find_documentation]
+row = 2
+label = "Find documentation"
+primary = { role = "haiku", effort = "medium" }
+fallback = [{ role = "terra", effort = "medium" }]
+escalation = [{ role = "sonnet", effort = "medium" }]
+human_review = false
+
+[tasks.extract_structured_data]
+row = 3
+label = "Extract structured data"
+primary = { role = "haiku", effort = "medium" }
+fallback = [{ role = "luna", effort = "low" }]
+escalation = [{ role = "terra", effort = "medium" }, { role = "sonnet", effort = "medium" }]
+human_review = false
+
+[tasks.write_commit_messages]
+row = 4
+label = "Write commit messages"
+primary = { role = "luna", effort = "low" }
+fallback = [{ role = "haiku", effort = "low" }]
+escalation = [{ role = "terra", effort = "low" }]
+human_review = false
+
+[tasks.formatting]
+row = 5
+label = "Formatting"
+primary = { role = "luna", effort = "low" }
+fallback = [{ role = "haiku", effort = "low" }]
+escalation = [{ role = "terra", effort = "medium" }]
+human_review = false
+
+[tasks.compact_context]
+row = 6
+label = "Compact context"
+primary = { role = "terra", effort = "medium" }
+fallback = [{ role = "haiku", effort = "medium" }]
+escalation = [{ role = "sol", effort = "medium" }]
+human_review = false
+
+[tasks.write_pr_description]
+row = 7
+label = "Write a PR description"
+primary = { role = "terra", effort = "low" }
+fallback = [{ role = "haiku", effort = "medium" }]
+escalation = [{ role = "sol", effort = "medium" }]
+human_review = false
+
+[tasks.write_jira_issues]
+row = 8
+label = "Write Jira issues"
+primary = { role = "terra", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "low" }]
+escalation = [{ role = "sol", effort = "medium" }]
+human_review = false
+
+[tasks.technical_documentation]
+row = 9
+label = "Technical documentation"
+primary = { role = "terra", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "sol", effort = "high" }]
+human_review = false
+
+[tasks.analyze_documents]
+row = 10
+label = "Analyze documents"
+primary = { role = "terra", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "astra", effort = "medium" }]
+human_review = false
+
+[tasks.analyze_images]
+row = 11
+label = "Analyze images and screenshots"
+primary = { role = "terra", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "terra", effort = "high" }]
+human_review = false
+
+[tasks.explore_codebase]
+row = 12
+label = "Explore a codebase"
+primary = { role = "terra", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "sol", effort = "high" }]
+human_review = false
+
+[tasks.analyze_dependencies]
+row = 13
+label = "Analyze dependencies"
+primary = { role = "sol", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "sol", effort = "high" }]
+human_review = false
+
+[tasks.mechanical_changes]
+row = 14
+label = "Make mechanical code changes"
+primary = { role = "terra", effort = "medium" }
+fallback = [{ role = "haiku", effort = "medium" }]
+escalation = [{ role = "sol", effort = "medium" }]
+human_review = false
+
+[tasks.simple_unit_tests]
+row = 15
+label = "Write simple unit tests"
+primary = { role = "terra", effort = "medium" }
+fallback = [{ role = "haiku", effort = "medium" }]
+escalation = [{ role = "sol", effort = "medium" }]
+human_review = false
+
+[tasks.localized_fix]
+row = 16
+label = "Make localized fixes"
+primary = { role = "sol", effort = "low" }
+fallback = [{ role = "sonnet", effort = "low" }]
+escalation = [{ role = "sol", effort = "medium" }]
+human_review = false
+
+[tasks.implement_api]
+row = 17
+label = "Implement an API"
+primary = { role = "sol", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "sol", effort = "high" }]
+human_review = false
+
+[tasks.sql_and_migrations]
+row = 18
+label = "SQL and migrations"
+primary = { role = "sol", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "astra", effort = "medium" }]
+human_review = false
+
+[tasks.integration_tests]
+row = 19
+label = "Integration tests"
+primary = { role = "sol", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "sol", effort = "high" }]
+human_review = false
+
+[tasks.implement_feature]
+row = 20
+label = "Implement a feature"
+primary = { role = "sol", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "sol", effort = "high" }]
+human_review = false
+
+[tasks.complex_refactoring]
+row = 21
+label = "Complex refactoring"
+primary = { role = "sol", effort = "high" }
+fallback = [{ role = "sonnet", effort = "high" }]
+escalation = [{ role = "astra", effort = "medium" }]
+human_review = false
+
+[tasks.routine_review]
+row = 22
+label = "Routine review"
+primary = { role = "sol", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "astra", effort = "medium" }]
+human_review = false
+
+[tasks.in_depth_review]
+row = 23
+label = "In-depth review"
+primary = { role = "astra", effort = "medium" }
+fallback = [{ role = "opus", effort = "medium" }]
+escalation = []
+human_review = true
+
+[tasks.verify_review_findings]
+row = 24
+label = "Verify review findings"
+primary = { role = "sonnet", effort = "medium" }
+fallback = [{ role = "sol", effort = "medium" }]
+escalation = [{ role = "opus", effort = "medium" }]
+human_review = false
+
+[tasks.analyze_logs]
+row = 25
+label = "Analyze logs"
+primary = { role = "terra", effort = "medium" }
+fallback = [{ role = "haiku", effort = "medium" }]
+escalation = [{ role = "sol", effort = "medium" }]
+human_review = false
+
+[tasks.debugging]
+row = 26
+label = "Debugging"
+primary = { role = "sol", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "sol", effort = "high" }]
+human_review = false
+
+[tasks.complex_debugging]
+row = 27
+label = "Complex debugging"
+primary = { role = "astra", effort = "medium" }
+fallback = [{ role = "opus", effort = "medium" }]
+escalation = [{ role = "opus", effort = "high" }]
+human_review = true
+
+[tasks.analyze_performance]
+row = 28
+label = "Analyze performance"
+primary = { role = "sol", effort = "high" }
+fallback = [{ role = "sonnet", effort = "high" }]
+escalation = [{ role = "astra", effort = "medium" }]
+human_review = false
+
+[tasks.defensive_security_review]
+row = 29
+label = "Defensive security review"
+primary = { role = "astra", effort = "medium" }
+fallback = [{ role = "opus", effort = "medium" }]
+escalation = []
+human_review = true
+
+[tasks.break_down_task]
+row = 30
+label = "Break down a task"
+primary = { role = "sol", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "sol", effort = "high" }]
+human_review = false
+
+[tasks.design_component]
+row = 31
+label = "Design a component"
+primary = { role = "sol", effort = "high" }
+fallback = [{ role = "sonnet", effort = "high" }]
+escalation = [{ role = "astra", effort = "medium" }]
+human_review = false
+
+[tasks.architecture]
+row = 32
+label = "Architecture"
+primary = { role = "astra", effort = "medium" }
+fallback = [{ role = "opus", effort = "medium" }]
+escalation = []
+human_review = true
+
+[tasks.design_system]
+row = 33
+label = "Design a system"
+primary = { role = "astra", effort = "medium" }
+fallback = [{ role = "opus", effort = "medium" }]
+escalation = []
+human_review = true
+
+[tasks.critique_architecture]
+row = 34
+label = "Critique architecture"
+primary = { role = "opus", effort = "medium" }
+fallback = [{ role = "astra", effort = "medium" }]
+escalation = []
+human_review = true
+
+[tasks.plan_complex_implementation]
+row = 35
+label = "Plan a complex implementation"
+primary = { role = "sol", effort = "high" }
+fallback = [{ role = "sonnet", effort = "high" }]
+escalation = [{ role = "astra", effort = "medium" }]
+human_review = false
+
+[tasks.orchestrate_session]
+row = 36
+label = "Orchestrate a session"
+primary = { role = "sol", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
+escalation = [{ role = "sol", effort = "high" }]
+human_review = false

@@ -157,9 +157,9 @@ The command writes JSON decisions to stdout and errors to stderr. A proposed del
 
 The core applies these steps in order and records a reason for every exclusion.
 
-1. Validate the policy and request. Return `stop` for an invalid policy and `direct` for an unknown category.
-2. Return `direct` for small, low-risk tasks unless the user requires independence. Also return `direct` when `depth` is greater than zero.
-3. Return `manual` for an explicit user selection. Otherwise load the category row. Change a high-risk routine review (No. 22) to an in-depth review (No. 23).
+1. Validate the policy and request. Return `stop` if validation fails.
+2. Return `direct` when `depth` is greater than zero. Then, in order, return `manual` for an explicit user selection or `direct` for an unknown category or a small, low-risk task that requires no independence.
+3. Load the category row. Change a high-risk routine review (No. 22) to an in-depth review (No. 23).
 4. Build the candidate list from the primary route and the ordered fallbacks. When independence is required, exclude the author's provider.
 5. Return `refresh_catalog` if the catalog is missing or stale, or if a candidate may be hidden by a shortened list. Then exclude candidates that are outside the policy limits, manually disabled, absent from the catalog, or missing a required effort, tool, or input type.
 6. Apply quota signals. Exclude a provider with a confirmed exhausted window until its reset. An unknown quota leaves the primary route in place. Use the latest snapshot for the provider, account, and quota group, including signals shared across client instances. Snapshots expire after five minutes. A missing window leaves the other windows usable.

@@ -122,3 +122,14 @@ test("quota uses fresh provider, account and group signals across client instanc
     exhausted, { ...exhausted, observedAt: now, windows: [{ remaining: 1, resetAt: now + 10 }] },
   ] }).route?.role, "sol");
 });
+
+test("honors a manual selection before size and category shortcuts but after depth", () => {
+  for (const overrides of [{ size: "small" }, { category: "another_task" }] satisfies Partial<Request>[]) {
+    const result = decide({ ...overrides, manualSelection: true });
+    assert.equal(result.action, "manual");
+    assert.deepEqual(result.reasons, ["user_selected_route"]);
+  }
+  const child = decide({ depth: 1, category: "another_task", manualSelection: true });
+  assert.equal(child.action, "direct");
+  assert.deepEqual(child.reasons, ["depth_limit"]);
+});

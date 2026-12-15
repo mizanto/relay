@@ -122,12 +122,12 @@ export function selectRoute(inputs: Inputs): Decision {
   if (!checkedRequest.success) return decide("stop", ["invalid_request"]);
   const request = checkedRequest.data;
 
-  if (!Object.hasOwn(policy.tasks, request.category)) return decide("direct", ["unknown_category"]);
   if (request.depth >= policy.limits.max_depth) return decide("direct", ["depth_limit"]);
+  if (request.manualSelection) return decide("manual", ["user_selected_route"]);
+  if (!Object.hasOwn(policy.tasks, request.category)) return decide("direct", ["unknown_category"]);
   if (request.size === "small" && request.risk === "low" && !request.independentFrom) {
     return decide("direct", ["small_low_risk"]);
   }
-  if (request.manualSelection) return decide("manual", ["user_selected_route"]);
 
   const task = taskForRequest(policy, request);
   if (!task) return decide("stop", ["review_category_missing"]);

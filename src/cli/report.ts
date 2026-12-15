@@ -16,7 +16,7 @@ import { readPolicy } from "./policy-file.ts";
 import { gateDelegation } from "./delegation.ts";
 import { defaultHost, explicitCatalog, storedCatalog } from "./catalog-source.ts";
 import { defaultStateDirectory, requestHash, withState, type Lifecycle, type State } from "./state.ts";
-import { commandFailure, decisionId, printResult, stateDirectoryOption } from "./status.ts";
+import { commandFailure, decisionId, failureResult, printResult, stateDirectoryOption } from "./status.ts";
 
 const base = {
   sequence: z.int().positive(),
@@ -24,7 +24,7 @@ const base = {
 };
 const retry = { ...base, request: requestSchema };
 const expiry = z.int().positive();
-const reportSchema = z.union([
+export const reportSchema = z.union([
   z.strictObject({ ...base, kind: z.enum(["started", "in_progress", "approval_required", "wait_timeout",
     "passed", "cancelled", "unknown", "model_mismatch", "permission_denied", "invalid_request", "check_required"]) }),
   z.strictObject({ ...retry, kind: z.enum(["quality_failure", "catalog_refreshed"]) }),
@@ -237,9 +237,13 @@ type ReportSnapshot = {
 type Loader = (request: Context["request"], checkout: Checkout, state?: State) => Omit<Context, "now">;
 
 function reportSnapshot(state: State, id: string, report: Report, digest: string,
-  loadContext: Loader): ReportSnapshot | (Result & { duplicate?: true }) {
+  loadContext: Loader, allowsProjectId?: (projectId: string) => boolean): ReportSnapshot | (Result & { duplicate?: true }) {
   const lifecycle = state.lifecycle(id);
   if (!lifecycle) return stop("decision_not_active");
+  if (allowsProjectId) {
+    const projectId = state.decisionProject(id);
+    if (!projectId || !allowsProjectId(projectId)) return stop("project_not_allowed");
+  }
   const previous = state.report(id, report.sequence);
   if (previous?.digest === digest) return replay(state, id, JSON.parse(previous.result) as Result, report, loadContext);
   const slot = state.slot(id);
@@ -250,10 +254,11 @@ function reportSnapshot(state: State, id: string, report: Report, digest: string
 
 type Extra = { executed?: string | null; reason?: string };
 
-function processReport(directory: string, id: string, report: Report, loadContext: Loader, extra: Extra = {}) {
+function processReport(directory: string, id: string, report: Report, loadContext: Loader, extra: Extra,
+  allowsProjectId?: (projectId: string) => boolean) {
   const digest = createHash("sha256")
     .update(JSON.stringify(extra.executed === undefined && !extra.reason ? report : { report, extra })).digest("hex");
-  const snapshot = withState(directory, (state) => reportSnapshot(state, id, report, digest, loadContext));
+  const snapshot = withState(directory, (state) => reportSnapshot(state, id, report, digest, loadContext, allowsProjectId));
   if (!("lifecycle" in snapshot)) return snapshot;
 
   let context: Omit<Context, "now"> | undefined;
@@ -275,7 +280,7 @@ function processReport(directory: string, id: string, report: Report, loadContex
     ? checkoutCheck(snapshot.lifecycle, snapshot.slot.path) : undefined;
 
   return withState(directory, (state) => {
-    const current = reportSnapshot(state, id, report, digest, loadContext);
+    const current = reportSnapshot(state, id, report, digest, loadContext, allowsProjectId);
     if (!("lifecycle" in current)) return current;
     const { lifecycle, slot } = current;
     if (lifecycle.phase !== snapshot.lifecycle.phase || lifecycle.attempt !== snapshot.lifecycle.attempt
@@ -317,6 +322,48 @@ function processReport(directory: string, id: string, report: Report, loadContex
   });
 }
 
+type ReportOptions = {
+  policyPath?: string;
+  catalogPath?: string;
+  host: string;
+  directory: string;
+  allowsProject?: (path: string) => boolean;
+  allowsProjectId?: (projectId: string) => boolean;
+};
+
+export function reportResult(id: string, input: unknown, options: ReportOptions) {
+  if (!decisionId.safeParse(id).success) return stop("invalid_arguments");
+  let report = reportSchema.safeParse(input);
+  let extra: Extra = {};
+  if (!report.success) {
+    // T3 results and failures are translated before the lifecycle sees them.
+    const t3 = t3ReportSchema.safeParse(input);
+    if (!t3.success) return stop("report_invalid");
+    const normalized = normalizeT3Report(t3.data);
+    if ("stop" in normalized) return stop(normalized.stop);
+    report = reportSchema.safeParse(normalized.report);
+    if (!report.success) return stop("report_invalid");
+    extra = { executed: normalized.executed, reason: normalized.reason };
+  }
+  const { policyPath, catalogPath, directory, host, allowsProject, allowsProjectId } = options;
+  try {
+    if (allowsProject && "request" in report.data && !allowsProject(report.data.request.project)) {
+      return stop("project_not_allowed");
+    }
+    return processReport(directory, id, report.data, (request, checkout, held) => {
+      if (!policyPath) throw new Error("Missing routing context");
+      if (allowsProject && !allowsProject(checkout.path)) throw new Error("Project is not allowed");
+      const scope = { host, projectId: checkout.id };
+      const source = catalogPath ? explicitCatalog(catalogPath)
+        : held ? storedCatalog(held, scope) : withState(directory, (state) => storedCatalog(state, scope));
+      return { request, policy: readPolicy(policyPath), catalog: source.catalog, checkout,
+        hosts: readHostConfig(join(dirname(policyPath), "hosts.toml")) };
+    }, extra, allowsProjectId);
+  } catch (error) {
+    return failureResult(error, "invalid_arguments");
+  }
+}
+
 export function runReport(args: string[]): number {
   try {
     const { values, positionals } = parseArgs({
@@ -333,28 +380,10 @@ export function runReport(args: string[]): number {
     } catch {
       return printResult(stop("report_invalid"));
     }
-    let report = reportSchema.safeParse(input);
-    let extra: Extra = {};
-    if (!report.success) {
-      // T3 results and failures are translated before the lifecycle sees them.
-      const t3 = t3ReportSchema.safeParse(input);
-      if (!t3.success) return printResult(stop("report_invalid"));
-      const normalized = normalizeT3Report(t3.data);
-      if ("stop" in normalized) return printResult(stop(normalized.stop));
-      report = reportSchema.safeParse(normalized.report);
-      if (!report.success) return printResult(stop("report_invalid"));
-      extra = { executed: normalized.executed, reason: normalized.reason };
-    }
-    const { policy, catalog } = values;
-    const directory = values["state-dir"] ?? defaultStateDirectory();
-    return printResult(processReport(directory, id, report.data, (request, checkout, held) => {
-      if (!policy) throw new Error("Missing routing context");
-      const scope = { host: values.host ?? defaultHost, projectId: checkout.id };
-      const source = catalog ? explicitCatalog(catalog)
-        : held ? storedCatalog(held, scope) : withState(directory, (state) => storedCatalog(state, scope));
-      return { request, policy: readPolicy(policy), catalog: source.catalog, checkout,
-        hosts: readHostConfig(join(dirname(policy), "hosts.toml")) };
-    }, extra));
+    return printResult(reportResult(id, input, {
+      policyPath: values.policy, catalogPath: values.catalog, host: values.host ?? defaultHost,
+      directory: values["state-dir"] ?? defaultStateDirectory(),
+    }));
   } catch (error) {
     return commandFailure(error, "invalid_arguments");
   }

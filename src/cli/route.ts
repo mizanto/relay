@@ -22,8 +22,8 @@ function parseJson(text: string, label: string): unknown {
   }
 }
 
-function readRequest(): Request {
-  const request = requestSchema.safeParse(parseJson(readFileSync(0, "utf8"), "request"));
+export function parseRequest(input: unknown): Request {
+  const request = requestSchema.safeParse(input);
   if (!request.success) {
     throw new Error(`Invalid request: ${request.error.issues.map(({ path }) => path.join(".") || "request").join(", ")}`);
   }
@@ -32,8 +32,8 @@ function readRequest(): Request {
 
 export { readCatalog } from "./catalog-source.ts";
 
-function printDecision(decision: Decision, decisionId = randomUUID(), extra: object = {}): void {
-  console.log(JSON.stringify({ decisionId, ...decision, ...extra }));
+function decisionResult(decision: Decision, decisionId = randomUUID(), extra: object = {}) {
+  return { decisionId, ...decision, ...extra };
 }
 
 function routeOptions(args: string[]) {
@@ -49,6 +49,7 @@ function routeOptions(args: string[]) {
 
 export type RouteInput = {
   policyPath: string; request: Request; explicit?: CatalogSource; host: string; directory: string; id: string;
+  clean?: (path: string) => boolean;
   /** Called after each preparation outside the transaction. Tests use it to change the checkout. */
   afterPrepare?: (round: number) => void;
 };
@@ -75,7 +76,7 @@ export function decideRoute(input: RouteInput, checkout: Checkout, onRecommendat
     // The epoch is read first, so the isolation check and the fingerprint below are at least as new as it.
     const epoch = withState(directory, (state) => state.epoch(checkout.id));
     const prepared = readPolicy(policyPath);
-    const launch = planLaunch(request, checkout, prepared.limits.max_children);
+    const launch = planLaunch(request, checkout, prepared.limits.max_children, input.clean);
     let fingerprint: GitFingerprint | null | undefined;
     input.afterPrepare?.(round);
 
@@ -131,46 +132,58 @@ export function decideRoute(input: RouteInput, checkout: Checkout, onRecommendat
   return { decision: { action: "stop", reasons: ["checkout_changed"], excluded: [] }, extra: {} };
 }
 
+type RouteOptions = Pick<RouteInput, "policyPath" | "directory" | "host" | "clean"> & {
+  catalogPath?: string;
+  allowsCheckout?: (checkout: Checkout) => boolean;
+};
+
+export function routeRequest(request: Request, options: RouteOptions) {
+  let policy;
+  try {
+    policy = readPolicy(options.policyPath);
+  } catch (error) {
+    return { result: decisionResult({ action: "stop", reasons: ["invalid_policy"], excluded: [] }), error };
+  }
+
+  const explicit = options.catalogPath ? explicitCatalog(options.catalogPath) : undefined;
+  readHostConfig(join(dirname(options.policyPath), "hosts.toml"));
+  const id = randomUUID();
+  let checkout;
+  try {
+    checkout = resolveCheckout(request.project);
+  } catch {
+    return { result: decisionResult({ action: "stop", reasons: ["checkout_unavailable"], excluded: [] }, id) };
+  }
+  if (options.allowsCheckout && !options.allowsCheckout(checkout)) {
+    return { result: decisionResult({ action: "stop", reasons: ["project_not_allowed"], excluded: [] }, id) };
+  }
+  let recommendation: Decision | undefined;
+  try {
+    const { decision, extra } = decideRoute({ ...options, request, explicit, id },
+      checkout, (value) => { recommendation = value; });
+    return { result: decisionResult(decision, id, extra) };
+  } catch (error) {
+    // No state was stored. Direct work can still proceed.
+    const local = recommendation ?? selectRoute({ policy, request, catalog: explicit?.catalog, now: Date.now() });
+    if (local.action === "direct") {
+      return { result: decisionResult({ ...local, reasons: [...local.reasons, "state_unavailable"] }, id) };
+    }
+    const reason = error instanceof StateError ? error.message : "state_unavailable";
+    return { result: decisionResult({ action: "stop", reasons: [reason], excluded: [] }, id) };
+  }
+}
+
 export function runRoute(args: string[]): number {
   try {
     const values = routeOptions(args);
     if (!values.policy) throw new Error("relay route requires a --policy path");
-
-    const request = readRequest();
-    let policy;
-    try {
-      policy = readPolicy(values.policy);
-    } catch (error) {
-      printDecision({ action: "stop", reasons: ["invalid_policy"], excluded: [] });
-      throw error;
-    }
-
-    const explicit = values.catalog ? explicitCatalog(values.catalog) : undefined;
-    readHostConfig(join(dirname(values.policy), "hosts.toml"));
-    const id = randomUUID();
-    let checkout;
-    try {
-      checkout = resolveCheckout(request.project);
-    } catch {
-      printDecision({ action: "stop", reasons: ["checkout_unavailable"], excluded: [] }, id);
-      return 0;
-    }
-    let recommendation: Decision | undefined;
-    try {
-      const { decision, extra } = decideRoute({ policyPath: values.policy, request, explicit, id,
-        host: values.host ?? defaultHost, directory: values["state-dir"] ?? defaultStateDirectory() },
-      checkout, (value) => { recommendation = value; });
-      printDecision(decision, id, extra);
-    } catch (error) {
-      // No state was stored, so `delegate` is never printed here. Direct work can still proceed.
-      const local = recommendation ?? selectRoute({ policy, request, catalog: explicit?.catalog, now: Date.now() });
-      if (local.action === "direct") {
-        printDecision({ ...local, reasons: [...local.reasons, "state_unavailable"] }, id);
-      } else {
-        const reason = error instanceof StateError ? error.message : "state_unavailable";
-        printDecision({ action: "stop", reasons: [reason], excluded: [] }, id);
-      }
-    }
+    const request = parseRequest(parseJson(readFileSync(0, "utf8"), "request"));
+    const { result, error } = routeRequest(request, {
+      policyPath: values.policy, catalogPath: values.catalog, host: values.host ?? defaultHost,
+      directory: values["state-dir"] ?? defaultStateDirectory(),
+    });
+    console.log(JSON.stringify(result));
+    if (error !== undefined) throw error;
     return 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

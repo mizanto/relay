@@ -164,6 +164,8 @@ The catalog lists each provider's instance and models, including available effor
 
 The command writes JSON decisions to stdout and errors to stderr. A proposed delegation becomes `delegate` only when the gate above passes. Otherwise it is `manual` with its reason, a resolved model, instance, and effort. A missing catalog file returns `refresh_catalog` when the request needs catalog data. Invalid policy data produces a `stop` decision and a failing exit status. Invalid request or catalog data produce diagnostics with a failing exit status.
 
+Agents in T3's restricted permission modes can use the [local stdio MCP server](t3-setup.md). The server uses the same policy, state, and routing logic as the CLI and accepts project inputs only for allowlisted checkout roots.
+
 ## Route selection
 
 The core applies these steps in order and records a reason for every exclusion.

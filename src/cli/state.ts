@@ -199,6 +199,10 @@ export class State {
       .all(id, kind).map(({ route }) => JSON.parse(route as string) as RejectedRoute);
   }
 
+  decisionProject(id: string): string | undefined {
+    return this.#db.prepare("SELECT project_id FROM decisions WHERE id = ?").get(id)?.project_id as string | undefined;
+  }
+
   lifecycle(id: string): Lifecycle | undefined {
     const row = this.#db.prepare("SELECT data FROM lifecycles WHERE decision_id = ?").get(id);
     return row && JSON.parse(row.data as string) as Lifecycle;
@@ -218,8 +222,8 @@ export class State {
         s.outside_git AS outsideGit, d.created_at AS createdAt, l.data
       FROM slots s JOIN decisions d ON d.id = s.decision_id
       LEFT JOIN lifecycles l ON l.decision_id = s.decision_id ORDER BY d.created_at, d.id
-    `).all().map(({ data, writer, outsideGit, ...slot }) => ({
-      ...slot, writer: writer === 1, outsideGit: outsideGit === 1,
+    `).all().map(({ data, writer, outsideGit, checkoutId, ...slot }) => ({
+      ...slot, checkoutId: checkoutId as string, writer: writer === 1, outsideGit: outsideGit === 1,
       phase: data ? (JSON.parse(data as string) as Lifecycle).phase : "reserved",
     }));
   }

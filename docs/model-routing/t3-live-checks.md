@@ -132,3 +132,9 @@ Run on 2026-12-15 with T3 0.1.16, Codex 0.177.4, and Claude Code 2.1.332, in a d
 - The effort the child actually used.
 - Permission modes other than `auto-accept-edits`, `auto`, and `full-access`, and `approval-required`.
 - Codex without sandbox escalation for the Relay command in a pipeline. See the finding on the execution rule.
+
+## Local MCP verification (iteration 5, task 5.1)
+
+On December 15, 2026, the installed stdio server passed the same test in T3 0.1.16 with Codex 0.177.4 in `auto-accept-edits` and `auto`, and Claude Code 2.1.332 in `auto`. Each parent completed `relay_check`, received `delegate` from `relay_route`, saw its offered slot in `relay_status`, and confirmed the slot was released after `relay_report` returned `stop` with `cancelled`. Codex in `auto-accept-edits` surfaced one-time MCP tool approval prompts. The three turns used the disposable allowlisted project and launched no children.
+
+The offline stdio test confirmed that two server processes sharing one SQLite directory cannot both reserve a writer slot for the same checkout. Reversing the approved registration edits reproduced the original Codex and Claude configuration bytes. Private backups were retained. See [installation and rollback](t3-setup.md).

@@ -45,18 +45,35 @@ export function runCheck(args: string[]): number {
     console.error("relay check requires a --policy path");
     return 1;
   }
+  const result = checkSetup({
+    policyPath: values.policy, project: values.project, host: values.host ?? defaultHost,
+    directory: values["state-dir"] ?? defaultStateDirectory(),
+  });
+  printResult(result);
+  return result.ok ? 0 : 1;
+}
+
+type CheckOptions = {
+  policyPath: string;
+  project?: string;
+  host: string;
+  directory: string;
+  allowsCheckout?: (checkout: ReturnType<typeof resolveCheckout>) => boolean;
+};
+
+export function checkSetup(options: CheckOptions) {
   const checks: Check[] = [checkNode(process.versions.node)];
   const add = (name: string, status: Status, detail: string) => checks.push({ name, status, detail });
   const now = Date.now();
 
   try {
-    const policy = readPolicy(values.policy);
+    const policy = readPolicy(options.policyPath);
     add("policy", "ok", `version ${policy.version}, ${Object.keys(policy.tasks).length} tasks`);
   } catch (error) {
     add("policy", "fail", error instanceof Error ? error.message : "invalid");
   }
 
-  const hostsPath = join(dirname(values.policy), "hosts.toml");
+  const hostsPath = join(dirname(options.policyPath), "hosts.toml");
   if (!existsSync(hostsPath)) {
     add("hosts", "warn", "hosts.toml not found, so every recommendation stays manual");
   } else {
@@ -93,9 +110,14 @@ export function runCheck(args: string[]): number {
   }
 
   let project: ReturnType<typeof resolveCheckout> | undefined;
-  if (values.project) {
+  if (options.project) {
     try {
-      project = resolveCheckout(values.project);
+      const checkout = resolveCheckout(options.project);
+      if (options.allowsCheckout && !options.allowsCheckout(checkout)) {
+        add("project", "fail", "project_not_allowed");
+      } else {
+        project = checkout;
+      }
     } catch {
       add("project", "fail", "cannot resolve the project directory");
     }
@@ -103,9 +125,9 @@ export function runCheck(args: string[]): number {
 
   try {
     let stored: StoredCatalog | undefined;
-    withState(values["state-dir"] ?? defaultStateDirectory(), (state) => {
+    withState(options.directory, (state) => {
       state.disabledUntil(now);
-      stored = project ? state.catalog(values.host ?? defaultHost, project.id) : undefined;
+      stored = project ? state.catalog(options.host, project.id) : undefined;
     });
     add("state", "ok", "readable and writable");
     if (project) {
@@ -124,7 +146,5 @@ export function runCheck(args: string[]): number {
     add("state", "fail", error instanceof StateError ? error.message : "state_unavailable");
   }
 
-  const ok = checks.every(({ status }) => status !== "fail");
-  printResult({ ok, checks });
-  return ok ? 0 : 1;
+  return { ok: checks.every(({ status }) => status !== "fail"), checks };
 }

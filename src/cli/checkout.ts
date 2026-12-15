@@ -5,10 +5,16 @@ import { realpathSync, statSync } from "node:fs";
 export type Checkout = { id: string; path: string; git: boolean };
 
 export function gitEnvironment(): NodeJS.ProcessEnv {
-  const env = { ...process.env, LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" };
+  const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" };
   for (const key of Object.keys(env)) {
-    if (key.startsWith("GIT_") && key !== "GIT_OPTIONAL_LOCKS") delete (env as NodeJS.ProcessEnv)[key];
+    if (key.startsWith("GIT_") && key !== "GIT_OPTIONAL_LOCKS") delete env[key];
   }
+  // Read-only Git commands do not need checkout-configured executables.
+  env.GIT_CONFIG_COUNT = "2";
+  env.GIT_CONFIG_KEY_0 = "core.fsmonitor";
+  env.GIT_CONFIG_VALUE_0 = "false";
+  env.GIT_CONFIG_KEY_1 = "core.hooksPath";
+  env.GIT_CONFIG_VALUE_1 = "/dev/null";
   return env;
 }
 

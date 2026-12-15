@@ -154,6 +154,15 @@ export class State {
       ).get(checkout.id, Number(access === "write"));
       if (occupied) return "checkout_in_use";
     }
+    if (isolation === "shared") {
+      // A directory outside Git overlaps any Git checkout inside it (or around it), in either order.
+      const mixed = this.#db.prepare("SELECT checkout_path FROM slots WHERE shared = 1 AND outside_git = ?")
+        .all(Number(checkout.git));
+      if (mixed.some(({ checkout_path }) => {
+        const path = checkout_path as string;
+        return containsPath(path, checkout.path) || containsPath(checkout.path, path);
+      })) return "checkout_in_use";
+    }
     const count = this.#db.prepare("SELECT count(*) AS total FROM slots").get()?.total as number;
     return count >= Math.min(maxChildren, 2) ? "child_limit" : undefined;
   }

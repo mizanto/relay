@@ -1,0 +1,278 @@
+# T3 Code router design
+
+Draft for review • December 15, 2026 • [Architecture](README.md) · [Routing policy](policy.md) · [MVP plan](mvp.md) · [T3 Code research](t3.md)
+
+**Proposal.** Build Relay as a local command, `relay`, around a pure routing function. An agent running in a T3 thread describes the task by category and risk. Relay returns either "do it yourself" or ready-to-use arguments for T3's `delegate_task`. The agent dispatches the task, reports the outcome, and verifies the result. Relay has no background service, makes no network calls, and never sees the task text.
+
+**What this guarantees.** The same inputs always produce the same route, and every route Relay issues respects the policy limits. Whether the agent asks Relay, and whether it uses the answer, depends on the agent following its instructions. Enforced routing requires launches that Relay starts itself, which is a [later phase](#later-phase-managed-launches).
+
+## Scope
+
+| In the first release | Deferred |
+|---|---|
+| Delegation from an active T3 thread, in both provider directions | Changing the model of the parent thread |
+| All 36 policy rows, one fallback and one escalation | Recovery after the parent stops |
+| Billing gate, writer slots, and local decision log | Automatic quota-based redistribution |
+| Manual provider disable | Linked T3 environments, T3 Workflows, and a custom frontend |
+
+## T3 behavior that shapes the design
+
+These findings extend [the T3 research](t3.md). They come from reading the code at the same [pinned revision](https://github.com/pingdotgg/t3code/tree/d935d28541c675ff3f28fe69c7f2470c747eb767). None has been tested on the installed 0.1.16 server.
+
+| Finding | Design consequence |
+|---|---|
+| The Codex catalog is loaded from the CLI's [`model/list`](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/apps/server/src/provider/CodexProvider.ts#L521-L540). The bundled manifest lists neither `gpt-6.2-sol` nor `gpt-6.1-terra` | Check these models in the live catalog. Their absence from the manifest doesn't make them unavailable |
+| `orchestrator_capabilities` can return a [shortened model list](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/apps/server/src/mcp/OrchestratorMcpService.ts#L405-L424) and reports the rest as `omittedModels` | Treat a missing model as unavailable only after searching for its exact ID |
+| T3 [resolves the target](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/apps/server/src/mcp/OrchestratorMcpService.ts#L1911-L2073) at dispatch and rejects unadvertised models and invalid options. If the model is omitted, T3 chooses one. An instance that lists no models [accepts any ID](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/apps/server/src/mcp/OrchestratorMcpService.ts#L530-L548) | Always send the instance and model. Exclude instances with an empty catalog, then use T3's check as the final availability test |
+| The child inherits the parent's options when both use the [same instance and model](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/apps/server/src/mcp/OrchestratorMcpService.ts#L2044-L2068). This can include a fast mode | Always send effort, and send standard speed whenever the model has a speed option |
+| The result includes [`executedModel`](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/packages/contracts/src/orchestratorMcp.ts#L266-L312), which may be null. It has no equivalent for effort | Record the observed model as confirmed, mismatched, or unobserved. Record effort only as requested |
+| [`clientRequestId`](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/apps/server/src/mcp/OrchestratorMcpService.ts#L3304-L3311) makes a repeated call safe within one provider session | Derive it from the decision ID. After a session restart, look up the existing task before dispatching again |
+| Narrow `runtimeMode` values [pause for approval and aren't read-only](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/packages/contracts/src/orchestratorMcp.ts#L217-L223) | T3 can't enforce the read-only reviewer required by the architecture. Use a worktree or detect changes |
+| A failed task returns a status and an optional summary, with no structured cause | Never infer quota exhaustion from `failed` alone |
+
+## Components
+
+```mermaid
+flowchart LR
+  A[Agent in a T3 thread] -->|category, risk, access| C[relay CLI]
+  P[(policy.toml)] --> C
+  S[(Local state)] <--> C
+  C --> K[Pure routing core]
+  K --> C
+  C -->|direct, manual, stop, or delegate_task arguments| A
+  A -->|delegate_task| T[T3 server]
+  T --> X[Child thread on either provider]
+  X -->|result| A
+  A -->|outcome| C
+```
+
+| Component | Responsibility | Must not |
+|---|---|---|
+| Core | Choose a route from policy, request, catalog, limits, and clock | Read files, run processes, or contain T3 field names |
+| T3 adapter | Normalize the T3 catalog, build `delegate_task` arguments, and interpret T3 results | Choose models |
+| CLI | Load and validate files, manage state and slots, and take Git fingerprints | Call a provider or T3 |
+| User-level instruction | Tell the agent when to call Relay and how to act on each answer | Duplicate the routing table |
+
+**CLI instead of MCP.** A CLI adds no tool schemas to each conversation, works for both providers, and can be tested without T3. Its main risk is the agent's shell sandbox, which may block writes to Relay's state directory. If that happens, Relay refuses to delegate. If the pilot shows this is common, wrap the same core in a local stdio MCP server.
+
+**TypeScript on Node 24.** This is the recommended stack. The Claude Code Mod uses TypeScript, so it can import the core directly. Node 24 is already installed on this machine.
+
+```text
+src/core/          policy types, route selection, attempt rules
+src/adapters/t3/   catalog, dispatch arguments, outcomes
+src/cli/           commands, configuration, state, Git fingerprint
+test/              policy table, contracts, recorded T3 fixtures
+```
+
+## Request and decision
+
+The agent runs `relay route --json` and passes the request on stdin. The request contains no prompt, code, or file contents.
+
+```json
+{
+  "category": "routine_review",
+  "size": "normal",
+  "risk": "low",
+  "access": "read",
+  "needs": ["shell"],
+  "independentFrom": "openai",
+  "caller": { "instance": "codex", "model": "gpt-6.2-sol", "effort": "medium" },
+  "project": "/path/to/checkout",
+  "depth": 0
+}
+```
+
+`independentFrom` names the author's provider and is set only when an independent opinion is required. `depth` is zero for a user's thread.
+
+```json
+{
+  "decisionId": "01JF...",
+  "action": "delegate",
+  "route": { "role": "sonnet", "effort": "medium", "source": "fallback" },
+  "reasons": ["independence_required"],
+  "excluded": [{ "role": "sol", "reason": "same_provider_as_author" }],
+  "policyVersion": "2026-12-15.1",
+  "dispatch": {
+    "target": {
+      "providerInstanceId": "claudeAgent",
+      "model": "claude-sonnet-5-5",
+      "options": { "effort": "medium", "fastMode": false }
+    },
+    "role": "review",
+    "isolation": "worktree",
+    "mode": "async",
+    "clientRequestId": "relay:01JF...:1"
+  },
+  "briefSections": ["goal", "constraints", "paths", "findings", "checks", "no_delegation"]
+}
+```
+
+The agent adds `task` and `title` to `dispatch`, then calls `delegate_task`. Instance IDs in these examples are placeholders. The real values come from the catalog.
+
+| Action | Meaning for the agent |
+|---|---|
+| `direct` | Do the work in the current thread |
+| `delegate` | Call `delegate_task` with the supplied arguments unchanged |
+| `refresh_catalog` | Read the live T3 catalog, import it, and repeat the request |
+| `manual` | Show the recommendation to the user. Relay can't confirm that automatic execution is allowed |
+| `stop` | Save a checkpoint and explain the block or request human review |
+
+## Route selection
+
+The core applies these steps in order and records a reason for every exclusion.
+
+1. Validate the policy and request. Return `stop` for an invalid policy and `direct` for an unknown category.
+2. Return `direct` for small, low-risk tasks unless the user requires independence. Also return `direct` when `depth` is greater than zero.
+3. Load the category row. Change a high-risk routine review (No. 22) to an in-depth review (No. 23).
+4. Build the candidate list from the primary route and fallback. When independence is required, exclude the author's provider.
+5. Return `refresh_catalog` if the catalog is missing or stale, or if a candidate may be hidden by a shortened list. Then exclude candidates that are outside the policy limits, manually disabled, absent from the catalog, or missing a required effort, tool, or input type.
+6. Apply quota signals. Exclude a provider with a confirmed exhausted window until its reset. An unknown quota leaves the primary route in place.
+7. If the caller already matches the selected route and independence isn't required, return `direct`.
+8. Check billing and the writer slot. Return `manual` if billing is unverified and `stop` if another writer holds the checkout.
+9. Return `delegate`.
+
+If no candidate remains, return `stop`. If the only missing condition is independence, say so explicitly and offer a local check.
+
+Hard limits are validated when the policy loads and again for the final route. Fable, Astra above Medium, paid APIs, and nonstandard speed can't be enabled by a table row. Early redistribution by quota headroom stays off until a pair of models has been verified for that category.
+
+## Catalog
+
+The T3 adapter stores a catalog per host and project for 24 hours, together with the T3, Codex, and Claude Code versions. The agent obtains it through `orchestrator_capabilities` and imports only the instances and models named in the policy with `relay catalog import`.
+
+A stored catalog avoids repeating this output for every task. Since the agent copies the data, Relay treats it as a hint and relies on T3's validation at dispatch. If one refresh doesn't resolve the problem, Relay returns `stop`. Refresh it after a version change, expiry, or a `model_unavailable` response. A Relay-owned MCP client with read-only access could later remove the copying step, but it would need separate user authorization.
+
+## Dispatch and outcomes
+
+The agent reports each transition with `relay report <decisionId>`. Relay returns the next permitted action.
+
+| Event | Response |
+|---|---|
+| T3 returns `model_unavailable` or `provider_unavailable` | No work started. Exclude the candidate and route once more |
+| T3 rejects an option as `invalid_request` | Stop and refresh the catalog. Don't retry with the option removed |
+| The response to `delegate_task` is lost | Repeat the identical call with the same `clientRequestId` in the same session |
+| A wait times out | The child is still running. Keep the task open |
+| Task is `waiting` | Surface the question or approval. Don't reroute |
+| `completed`, and `executedModel` differs from the request | Keep the result, mark the route mismatched, and stop further automation for this task |
+| `completed`, and checks pass | Close the decision and release the slot |
+| `completed`, and a specific check fails | Escalate once with the original task, diff, evidence, and open question |
+| `failed` with confirmed quota exhaustion or outage | Cancel the task, confirm it stopped, then use the fallback once |
+| `failed` with an unclear cause | Stop. The agent may inspect the child thread and report a confirmed cause |
+| Cancelled by the user, or blocked by authentication or policy | Stop. Never route around the decision |
+
+Cancellation matters before fallback because T3 or Claude may resume the original run after a quota reset. [`task_cancel`](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/apps/server/src/mcp/toolkits/orchestrator/tools.ts#L123-L136) is documented to stop later runs in the child thread. Verify this for a failed run that is waiting to resume.
+
+A task gets at most three started attempts, including one fallback and one escalation. Relay never repeats a model at the same or lower effort. The `escalation` list is ordered, and Relay uses the first eligible entry. If the list is empty or has no eligible entry, or if the escalation also fails its check, Relay returns `stop` with human review. [policy.md](policy.md) is the source for every row. For example, complex debugging (No. 27) allows Opus High once, while in-depth review and architecture go directly to a person. Rejected dispatches don't count as attempts, but each candidate can be rejected only once.
+
+## Checkout safety
+
+- **Slots.** Relay allows two concurrent children per user and one writer per checkout. Slots are reserved atomically when Relay returns `delegate`.
+- **Stale slots.** A writer slot never expires automatically. `relay status` shows it, and `relay release` clears it after the task is confirmed stopped.
+- **Writers.** Use `shared` isolation when the task depends on uncommitted changes. The parent must not edit until the child finishes. Use `worktree` for independent work based on a commit.
+- **Reviewers.** Use `worktree` when the reviewed state is committed. Otherwise use `shared`, and compare Git fingerprints before and after. A changed fingerprint invalidates the read-only claim and is shown to the user. Relay never reverts the changes.
+- **Outside Git.** Allow one child at a time. Relay can't verify read-only behavior there and says so in the decision.
+- **Depth.** Every brief forbids further delegation. No depth limit was found in T3's `delegate_task` handler, so this remains an instruction.
+
+## Billing gate
+
+T3 doesn't expose enough information to prove that a run will stay within a subscription. Each provider instance therefore needs a user attestation in the local configuration. It records the sign-in type, confirmation that paid overages are disabled, and the verification date. The proposed lifetime is 30 days.
+
+Without a current attestation, Relay returns `manual`. An account change, API-key sign-in, or reported paid usage invalidates it immediately. The attestation is the user's statement and can't detect a later account change on its own. See the [Codex](codex.md) and [Claude](claude.md) billing findings for what to check.
+
+## Policy and state
+
+The policy stays at `~/.config/model-routing/policy.toml`. Machine-specific instances and attestations go in `hosts.toml` beside it, so the policy remains portable and independent of clients.
+
+```toml
+version = "2026-12-15.1"
+
+[limits]
+max_children = 2
+max_depth = 1
+max_attempts = 3
+
+[roles.sol]
+provider = "openai"
+model = "gpt-6.2-sol"
+max_effort = "high"
+
+[roles.astra]
+provider = "openai"
+model = "gpt-6.3-astra"
+max_effort = "medium"
+
+[tasks.implement_feature]
+row = 20
+primary = { role = "sol", effort = "medium" }
+fallback = { role = "sonnet", effort = "medium" }
+escalation = [{ role = "sol", effort = "high" }]
+```
+
+```toml
+# hosts.toml
+[t3.instances.codex]
+provider = "openai"
+billing = "included_only"
+verified_on = 2026-12-15
+```
+
+State lives in `~/.local/state/model-routing/`. It contains catalogs, slots, manual disables, quota snapshots, and a decision log. The log stores IDs, category, versions, route, reasons, timing, and check results. It excludes prompts, code, summaries, and credentials. A project path is stored as a hash in the log. Slot files keep the real path so the user can resolve conflicts.
+
+T3 has no confirmed stable quota export, so the T3 adapter only reads quota snapshots written by other adapters. In the first release, use `relay provider disable <provider> --until <time>` when a limit is reached.
+
+## User-level instruction
+
+Install one short instruction for both providers through their existing user-level files. Show the diff first and preserve current content.
+
+> In a T3 Code thread, handle small tasks directly. Before delegating a separate task, run `relay route`. Follow its action and pass its dispatch arguments unchanged. Report the outcome with `relay report`, and verify the child's work before using it. If Relay is unavailable, continue in the current thread and say that routing was skipped.
+
+User model choices, including an `@model` mention, take precedence. Relay records them as manual selections and doesn't replace them. Project and organization restrictions still apply.
+
+## Verification
+
+Automated tests use a fixed clock and make no model requests.
+
+- All 36 rows cover the primary route, unavailability, and quality failure.
+- Property tests confirm that no input can produce a forbidden model, effort, speed, or fourth attempt.
+- Catalog tests cover shortened lists, unknown IDs, missing effort, and stale versions.
+- Fixture tests cover every T3 error and task status in the pinned contract.
+- Concurrency tests confirm that two simultaneous requests can't reserve the same writer slot.
+- Failure tests cover an unwritable state directory, invalid policy, and missing attestation.
+
+Live checks use a test project after the user confirms billing for both instances:
+
+1. Confirm that all seven policy models and their effort levels appear in the live catalog.
+2. Run one read-only task in each provider direction. Compare the requested and executed models.
+3. Confirm that the child receives only the brief, and that repeating a request creates no second child.
+4. Run the CLI from both providers in each permission mode used in practice.
+5. Let a wait time out, then cancel the child and confirm that it stays stopped.
+
+## Delivery order
+
+| Step | Result | Exit condition |
+|---|---|---|
+| 1 | Policy schema, 36 rows, and core | Table and property tests pass |
+| 2 | CLI, state, slots, and billing gate | Concurrency and failure tests pass |
+| 3 | T3 adapter in recommendation-only mode | Live catalog check passes and routes match manual review |
+| 4 | Delegation enabled in a test project | All live checks pass |
+| 5 | User-level instruction and pilot | The 12-task evaluation in [the MVP plan](mvp.md#measuring-impact) is complete |
+
+## Later phase: managed launches
+
+A future `relay run` command would start T3 threads through `t3 thread start` with an explicit provider, model, and options. Relay would then control the launch parameters and could supervise the run after the parent stops.
+
+The core, policy, slots, and decision format remain the same. The supervisor additionally needs durable ownership of each run, protection against T3's automatic resume, and reconciliation after a restart. `t3 thread start` has no idempotency flag in 0.1.16, so a lost response must be reconciled through the thread list. No reference to `executedModel` was found in the reviewed thread CLI code, so the observed model may need another source.
+
+## Alternatives
+
+| Alternative | Why it isn't first |
+|---|---|
+| Instructions with the policy table only | No deterministic limits, slots, or record of decisions |
+| Local MCP server | Adds schemas to conversations. Keep it as the solution for sandbox problems |
+| T3 Workflows | Experimental, and intended for repeatable processes instead of ordinary chat delegation |
+| Managed launches first | Gives stronger control, but moves work out of the normal chat and requires recovery logic immediately |
+| Custom frontend or T3 fork | Excluded from the MVP and expensive to maintain |
+
+## Decisions for review
+
+1. **Implementation stack.** Recommendation: TypeScript on Node 24.
+2. **Attestation lifetime.** Recommendation: 30 days, with immediate invalidation when the account or billing settings change.

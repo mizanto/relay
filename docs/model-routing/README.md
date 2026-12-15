@@ -6,7 +6,7 @@ Research and proposed design • December 15, 2026 • for one user across all p
 
 **Limits of transparent routing.** None of the five standard interfaces has a confirmed universal user-level handler that can see an arbitrary task before the first model call and assign any provider, model and effort. Rules and tools can be made available globally. An adapter can control request parameters when it owns the run or receives the request before dispatch, as with Claude Code Mods. Server-side substitution or subsequent internal delegation may still fall outside its control. The full requirements are currently unattainable if both unchanged interfaces and enforced routing for every message are mandatory.
 
-[Codex and App Server verification](codex.md) · [Claude Code and subscription access](claude.md) · [T3 Code with source references](t3.md) · [36 categories and benchmarks](policy.md) · [Plan and evaluation criteria](mvp.md)
+[Codex and App Server verification](codex.md) · [Claude Code and subscription access](claude.md) · [T3 Code with source references](t3.md) · [36 categories and benchmarks](policy.md) · [Plan and evaluation criteria](mvp.md) · [T3 Code router design](t3-router.md)
 
 ## What it would look like
 

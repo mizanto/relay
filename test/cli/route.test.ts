@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,7 +39,35 @@ test("a would-be delegation recommends a route without dispatch arguments", () =
   assert.equal(decision.route.role, "sonnet");
   assert.equal(decision.route.source, "fallback");
   assert.match(decision.decisionId, /^[0-9a-f-]{36}$/);
-  assert.equal(decision.dispatch, undefined);
+  assert.equal(decision.dispatchPreview, true);
+  assert.deepEqual(decision.dispatch, {
+    target: { providerInstanceId: "sample-anthropic", model: "claude-sonnet-5-5",
+      options: { effort: "medium", fastMode: false } },
+    role: "review", isolation: "shared", mode: "async", clientRequestId: `relay:${decision.decisionId}:1`,
+  });
+});
+
+test("isolation follows the checkout and the request, and delegation is never returned", () => {
+  const repo = join(cwd, "isolation-repo");
+  mkdirSync(repo);
+  execFileSync("git", ["-C", repo, "init", "-q"]);
+  const dispatch = (overrides: object) => {
+    const result = run(JSON.stringify({ ...request, project: repo, independentFrom: "openai", ...overrides }));
+    assert.equal(result.status, 0, result.stderr);
+    const decision = JSON.parse(result.stdout);
+    assert.notEqual(decision.action, "delegate");
+    assert.ok(decision.reasons.includes("dry_run"));
+    return decision.dispatch.isolation;
+  };
+  assert.equal(dispatch({}), "worktree");
+  assert.equal(dispatch({ access: "write" }), "shared");
+  assert.equal(dispatch({ access: "write", isolation: "worktree" }), "worktree");
+  writeFileSync(join(repo, "untracked"), "x");
+  assert.equal(dispatch({}), "shared");
+  assert.equal(dispatch({ access: "write", isolation: "worktree" }), "worktree");
+  const outside = run(JSON.stringify({ ...request, access: "write", isolation: "worktree", independentFrom: "openai" }));
+  assert.deepEqual(JSON.parse(outside.stdout).reasons, ["worktree_unavailable"]);
+  assert.equal(JSON.parse(outside.stdout).action, "stop");
 });
 
 test("direct work retains its action without a dry-run reason", () => {

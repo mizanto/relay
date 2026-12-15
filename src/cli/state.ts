@@ -91,7 +91,7 @@ export function requestHash(request: Request, checkoutId: string): string {
   return createHash("sha256").update(JSON.stringify({ ...request, project: checkoutId })).digest("hex");
 }
 
-type Reservation = { access: "read" | "write"; isolation: "shared" | "worktree"; maxChildren: number };
+export type Reservation = { access: "read" | "write"; isolation: "shared" | "worktree"; maxChildren: number };
 type DecisionRecord = {
   id: string; checkout: Checkout; category: string; now: number; decision: Decision;
   reservation?: Reservation;
@@ -194,10 +194,12 @@ export class State {
     return row && JSON.parse(row.data as string) as Lifecycle;
   }
 
-  slot(id: string): { checkoutId: string; path: string } | undefined {
-    return this.#db.prepare(
-      "SELECT checkout_id AS checkoutId, checkout_path AS path FROM slots WHERE decision_id = ?",
-    ).get(id) as { checkoutId: string; path: string } | undefined;
+  slot(id: string): { checkoutId: string; path: string; isolation: "shared" | "worktree" } | undefined {
+    const row = this.#db.prepare(
+      "SELECT checkout_id AS checkoutId, checkout_path AS path, shared FROM slots WHERE decision_id = ?",
+    ).get(id);
+    return row && { checkoutId: row.checkoutId as string, path: row.path as string,
+      isolation: row.shared === 1 ? "shared" : "worktree" };
   }
 
   slots() {

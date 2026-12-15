@@ -4,9 +4,11 @@ import { dirname, join } from "node:path";
 import { applyBillingGate } from "../core/billing.ts";
 import { parseArgs } from "node:util";
 import { selectRoute } from "../core/route.ts";
+import { buildDispatch, type Dispatch } from "../adapters/t3/dispatch.ts";
 import { requestSchema, type Decision, type Request } from "../core/types.ts";
 import { boundRefresh, defaultHost, explicitCatalog, storedCatalog, type RefreshHint } from "./catalog-source.ts";
 import { resolveCheckout } from "./checkout.ts";
+import { planLaunch } from "./launch.ts";
 import { readHostConfig } from "./host-config.ts";
 import { defaultStateDirectory, StateError, withState } from "./state.ts";
 import { readPolicy } from "./policy-file.ts";
@@ -73,10 +75,12 @@ export function runRoute(args: string[]): number {
       printDecision({ action: "stop", reasons: ["checkout_unavailable"], excluded: [] }, id);
       return 0;
     }
+    const launch = planLaunch(request, checkout, policy.limits.max_children);
     let recommendation: Decision | undefined;
     const scope = { host: values.host ?? defaultHost, projectId: checkout.id };
     try {
       let hint: RefreshHint | undefined;
+      let dispatch: Dispatch | undefined;
       const decision = withState(values["state-dir"] ?? defaultStateDirectory(), (state) => {
         const source = explicit ?? storedCatalog(state, scope);
         const selected = selectRoute({ policy, request, catalog: source.catalog, now,
@@ -84,13 +88,25 @@ export function runRoute(args: string[]): number {
         const bounded = boundRefresh(state, scope, selected, source.importedAt, policy, now);
         recommendation = bounded.decision;
         hint = bounded.hint;
+        if (recommendation.route && !launch) {
+          recommendation = { action: "stop", reasons: ["worktree_unavailable"], excluded: recommendation.excluded,
+            policyVersion: recommendation.policyVersion };
+        }
         const gated = applyBillingGate(recommendation, hosts, now);
         const dryRun = recommendation.action === "delegate" ? asDryRun(gated) : gated;
-        return state.recordDecision({ id, checkout, now,
+        // The dispatch is a preview that accompanies a dry-run recommendation. It authorizes nothing.
+        if (launch && dryRun.route && dryRun.reasons.includes("dry_run")) {
+          dispatch = buildDispatch({ route: dryRun.route, request, catalog: source.catalog, decisionId: id,
+            attempt: 1, isolation: launch.isolation });
+        }
+        return state.recordDecision({ id, checkout, now, reservation: launch?.reservation,
           category: Object.hasOwn(policy.tasks, request.category) ? request.category : "unknown",
           decision: dryRun });
       });
-      printDecision(decision, id, hint ? { refresh: hint } : {});
+      printDecision(decision, id, {
+        ...(hint ? { refresh: hint } : {}),
+        ...(dispatch && decision.route ? { dispatch, dispatchPreview: true } : {}),
+      });
     } catch (error) {
       const local = recommendation ?? selectRoute({ policy, request, catalog: explicit?.catalog, now });
       if (local.action === "direct") {

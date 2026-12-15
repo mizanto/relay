@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { nextAttempt } from "../core/attempts.ts";
+import { buildDispatch, type Dispatch } from "../adapters/t3/dispatch.ts";
 import { applyBillingGate, type HostConfig } from "../core/billing.ts";
 import { inspectCandidates, type RouteContext } from "../core/route.ts";
 import { requestSchema, type Decision, type ResolvedRoute } from "../core/types.ts";
@@ -33,7 +34,10 @@ const reportSchema = z.union([
 ]);
 
 type Report = z.infer<typeof reportSchema>;
-type Result = { action: string; reason: string; attempt?: number; route?: ResolvedRoute; reasons?: string[] };
+type Result = {
+  action: string; reason: string; attempt?: number; route?: ResolvedRoute; reasons?: string[];
+  dispatch?: Dispatch; dispatchPreview?: true; observedModel?: string;
+};
 type Context = Omit<RouteContext, "availability"> & { hosts: HostConfig };
 
 const stop = (reason: string): Result => ({ action: "stop", reason });
@@ -66,14 +70,18 @@ function checkoutCheck(lifecycle: Lifecycle, path: string): string | undefined {
   return undefined;
 }
 
-function offer(lifecycle: Lifecycle, route: ResolvedRoute, reason: string, context: Context): Result {
+function offer(lifecycle: Lifecycle, route: ResolvedRoute, reason: string, context: Context,
+  launch: { id: string; isolation: "shared" | "worktree" }): Result {
   lifecycle.phase = "offered";
   lifecycle.route = route;
   lifecycle.pending = undefined;
   lifecycle.attempt++;
   const decision: Decision = { action: "delegate", route, reasons: [reason], excluded: [] };
   const display = asDryRun(applyBillingGate(decision, context.hosts, context.now));
-  return { action: display.action, reason, reasons: display.reasons, attempt: lifecycle.attempt, route };
+  const dispatch = buildDispatch({ route, request: context.request, catalog: context.catalog,
+    decisionId: launch.id, attempt: lifecycle.attempt, isolation: launch.isolation });
+  return { action: display.action, reason, reasons: display.reasons, attempt: lifecycle.attempt, route,
+    ...(dispatch ? { dispatch, dispatchPreview: true as const } : {}) };
 }
 
 // Each transition of each attempt may refresh the catalog once. A second need ends the decision.
@@ -93,18 +101,19 @@ function refresh(lifecycle: Lifecycle, pending: NonNullable<Lifecycle["pending"]
 function retryRoute(state: State, id: string, lifecycle: Lifecycle,
   outcome: NonNullable<Lifecycle["pending"]>, context: Context): Result {
   const inputs = { ...context, availability: { disabledUntil: state.disabledUntil(context.now) } };
+  const launch = { id, isolation: state.slot(id)?.isolation ?? "shared" as const };
   if (outcome === "invalid_request") {
     const previous = lifecycle.route;
     const { routes, refresh: reason } = inspectCandidates(inputs, [previous]);
     if (reason) return refresh(lifecycle, outcome, reason);
     const route = routes.find(({ model, instance, provider }) =>
       model === previous.model && instance === previous.instance && provider === previous.provider);
-    if (route) return offer(lifecycle, route, "catalog_refreshed", context);
+    if (route) return offer(lifecycle, route, "catalog_refreshed", context, launch);
     lifecycle.phase = "closed";
     return stop("original_route_unavailable");
   }
   const next = nextAttempt(inputs, state.attempts(id, "started"), { kind: outcome }, state.attempts(id, "rejected"));
-  if (next.route) return offer(lifecycle, next.route, next.reason, context);
+  if (next.route) return offer(lifecycle, next.route, next.reason, context, launch);
   if (next.action === "refresh_catalog") return refresh(lifecycle, outcome, next.reason);
   lifecycle.phase = "closed";
   return stop(next.reason);

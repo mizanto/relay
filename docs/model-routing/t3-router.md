@@ -133,6 +133,13 @@ The agent runs `relay route --json` and passes the request on stdin. The request
 
 The agent adds `task` and `title` to `dispatch`, then calls `delegate_task`. Instance IDs in these examples are placeholders. The real values come from the catalog.
 
+In this iteration every would-be delegation is a `manual` decision with the `dry_run` reason. It carries the `dispatch` object and `dispatchPreview: true`. The preview shows exactly what a later delegation would send. It doesn't authorize a launch. Fallback and escalation offers from `relay report` carry the same fields.
+
+- **Isolation** is chosen once, and the dispatch and the slot reservation both use the result. A reader gets `worktree` in a clean Git checkout (nothing modified, staged, or untracked) and `shared` otherwise. A writer gets `shared` unless the request sets `"isolation": "worktree"`. A worktree outside Git isn't possible, so that request stops with `worktree_unavailable`.
+- **Options** always include the effort and, when the model may expose a speed option, its standard value. The option IDs come from the driver table. A model that the catalog marks without a speed option gets no speed value.
+- **`clientRequestId`** is `relay:<decisionId>:<attempt>`. Repeating the same attempt repeats the ID, and a new attempt gets a new one.
+- **Instance IDs** come from the catalog. A provider without a driver entry is excluded from the catalog and never dispatched.
+
 | Action | Meaning for the agent |
 |---|---|
 | `direct` | Do the work in the current thread |

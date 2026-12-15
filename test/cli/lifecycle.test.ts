@@ -63,6 +63,12 @@ test("reports are ordered, idempotent and keep slots across fallback and escalat
   assert.equal(escalation.route.source, "escalation");
   assert.equal(f.sql("SELECT kind FROM reports WHERE sequence = 5")?.kind, "quality_failure");
   assert.ok(escalation.reasons.includes("dry_run"));
+  assert.equal(escalation.dispatchPreview, true);
+  assert.equal(escalation.dispatch.clientRequestId, `relay:${f.id}:2`);
+  assert.equal(escalation.dispatch.isolation, "shared");
+  assert.equal(escalation.dispatch.target.providerInstanceId, escalation.route.instance);
+  assert.equal(escalation.dispatch.target.options.reasoningEffort ?? escalation.dispatch.target.options.effort, "high");
+  assert.deepEqual(f.report(5, 1, "quality_failure", { request: f.request }), { ...escalation, duplicate: true });
   assert.equal(f.cli(["status"]).slots.length, 1);
   assert.equal(f.report(6, 1, "passed").reason, "report_out_of_order");
   assert.equal(f.report(6, 2, "started").action, "wait");

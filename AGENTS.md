@@ -1,0 +1,40 @@
+# Instructions for working on Relay
+
+## Language and documentation
+
+English is the required language for all repository content and project-facing communication. Write documentation, plans, ADRs, code identifiers, comments, docstrings, test descriptions, CLI messages, configuration examples, commit messages, issues, and pull requests in English.
+
+Keep documentation in `docs/` and link to it from the root README when it helps readers find it. Update affected documentation in the same change as any behavior or configuration change. When revising a legacy document, translate it to English and preserve its technical meaning and source links.
+
+## Commit messages
+
+Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). Use `<type>(<optional scope>): <description>` and write the description in English. Use `feat` for features, `fix` for bug fixes, and `docs` for documentation changes. Mark breaking changes with `!` before the colon or a `BREAKING CHANGE:` footer.
+
+Example: `docs(routing): document the T3 handoff`
+
+## Project scope
+
+Relay is a user-level model router for coding agents. Use T3 Code for the first integration and keep the routing policy independent of any client. Read [the architecture](docs/model-routing/README.md) and [the MVP plan](docs/model-routing/mvp.md) before changing architecture or scope.
+
+## Temporary model routing guidance
+
+Use these preferences when a model can be chosen for a new task or when delegation is already authorized. For an active session, handle small tasks directly. Choose the most specific applicable row in the [full routing policy](docs/model-routing/policy.md) when this summary leaves a choice unclear.
+
+| Task | Primary | Other-provider fallback | Quality escalation |
+| --- | --- | --- | --- |
+| File and symbol search, commit messages, formatting | Luna Low | Haiku Low | Terra Medium for search or formatting, Terra Low for commit messages |
+| Documentation search, structured extraction | Haiku Medium | Terra Medium for search, Luna Low for extraction | Sonnet Medium for search, Terra Medium for extraction |
+| Context summaries, technical docs, repo exploration | Terra Medium | Haiku Medium for summaries, Sonnet Medium for docs or exploration | Sol Medium for summaries, Sol High for docs or exploration |
+| Screenshots and visual analysis | Terra Medium | Sonnet Medium | Terra High |
+| Mechanical edits and simple unit tests | Terra Medium | Haiku Medium | Sol Medium |
+| Small bug fixes | Sol Low | Sonnet Low | Sol Medium |
+| Feature work, standard debugging, standard code review | Sol Medium | Sonnet Medium | Sol High for implementation or debugging, Astra Medium for review |
+| Complex refactoring or implementation planning | Sol High | Sonnet High | Astra Medium |
+| Architecture, system design, deep review or complex debugging | Astra Medium | Opus Medium | Human review |
+| Session orchestration | Sol Medium | Sonnet Medium | Sol High for a difficult decision |
+
+Model names are policy labels. Resolve them against the active client's catalog. The current research maps them to `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5`. Verify availability, exact ID, effort, tools and permissions before launching. Surface unavailable routes explicitly.
+
+Use fallback for provider or model unavailability. Escalate for a concrete quality failure and reuse the partial result and checks. Use subscription-backed execution at standard speed. Automated routes exclude paid APIs, purchased credits, Fable and Astra above Medium.
+
+Give each delegated task a narrow brief. Keep a single writer per checkout, avoid recursive delegation and have the parent verify findings, changes and tests.

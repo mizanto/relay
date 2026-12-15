@@ -162,6 +162,30 @@ test("uncertain stops retain the slot until explicit release", (t) => {
   assert.equal(f.report(3, 1, "passed").reason, "report_out_of_order");
 });
 
+test("a lost launch response that is later found resolves to a started attempt once", (t) => {
+  const f = fixture(t);
+  assert.equal(f.report(1, 1, "unknown").action, "stop");
+  assert.equal(f.cli(["status"]).slots[0].phase, "held");
+  // The child task was found, so the same attempt is started and keeps its slot.
+  assert.deepEqual(f.report(2, 1, "started"), { action: "wait", reason: "started", attempt: 1 });
+  assert.equal(f.cli(["status"]).slots[0].phase, "running");
+  assert.equal(f.sql("SELECT count(*) AS total FROM attempts")?.total, 1);
+  assert.equal(f.report(3, 1, "started").reason, "report_out_of_order");
+  const failed = f.report(3, 1, "quality_failure", { request: f.request });
+  assert.equal(failed.route.source, "escalation");
+  assert.equal(failed.attempt, 2);
+  assert.equal(f.sql("SELECT count(*) AS total FROM attempts")?.total, 1);
+  assert.equal(f.cli(["status"]).slots.length, 1);
+});
+
+test("an unknown outcome of a running task can't later become a start", (t) => {
+  const f = fixture(t);
+  f.report(1, 1, "started");
+  assert.equal(f.report(2, 1, "unknown").action, "stop");
+  assert.equal(f.report(3, 1, "started").reason, "report_out_of_order");
+  assert.equal(f.sql("SELECT count(*) AS total FROM attempts")?.total, 1);
+});
+
 for (const [kind, phase] of [["cancelled", "closed"], ["model_mismatch", "closed"], ["permission_denied", "held"]] as const) {
   test(`${kind} stops without fallback`, (t) => {
     const f = fixture(t);

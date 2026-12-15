@@ -336,9 +336,7 @@ The core accepts normalized quota input. Snapshot loading starts when an adapter
 
 ## User-level instruction
 
-Install one short instruction for both providers through their existing user-level files. Show the diff first and preserve current content.
-
-> In a T3 Code thread, handle small tasks directly. Before delegating a separate task, run `relay route`. Follow its action and pass its dispatch arguments unchanged. Report the outcome with `relay report`, and verify the child's work before using it. If Relay is unavailable, continue in the current thread and say that routing was skipped.
+Install the same [T3 routing instruction](t3-setup.md#install-the-global-instruction) in both providers' user-level files. It tells agents to call `relay_route` before delegation and use `relay_report` for the outcome.
 
 User model choices, including an `@model` mention, take precedence. Relay records them as manual selections and doesn't replace them. Project and organization restrictions still apply.
 

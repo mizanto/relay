@@ -50,9 +50,25 @@ Add `relay` under the top-level `mcpServers` in Claude Code's user-level `~/.cla
 
 [Codex MCP settings](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#configtoml-examples) · [Claude Code MCP scopes](https://code.claude.com/docs/en/mcp#user-scope)
 
+## Install the global instruction
+
+Back up each instruction file, show the proposed diff, and get approval before editing. Append the same section to the active Codex user instruction file (`~/.codex/AGENTS.md` by default) and to Claude Code's user instruction file (`~/.claude/CLAUDE.md` by default). Preserve existing text and imports. If the Codex home contains an active `AGENTS.override.md`, use that file instead. [Codex instruction discovery](https://learn.chatgpt.com/docs/agent-configuration/agents-md) · [Claude Code memory](https://code.claude.com/docs/en/memory)
+
+```markdown
+## Relay routing in T3 Code
+
+In T3 Code, handle small tasks in the current thread. Before delegating a separate task, call the Relay MCP tool `relay_route` with the absolute checkout root. Honor explicit user model choices and project permissions.
+
+- For `delegate`, pass the supplied dispatch arguments unchanged to `delegate_task`. Use the decision ID to report launch and outcome with `relay_report`, and verify the result before marking it passed.
+- For `direct`, work in the current thread. For `manual`, show the recommendation. For `stop`, follow the stated reason and pause delegation. For `refresh_catalog`, ask for a catalog refresh before retrying.
+- If the Relay tools are unavailable, continue in the current thread within its permissions and say routing was skipped.
+```
+
+In fresh T3 test threads, ask Codex and Claude to identify the instruction already loaded and confirm the two tools are visible. Keep the question free of the heading and tool names so the reply can demonstrate that each client loaded the rule.
+
 ## Use and verify
 
-Import the T3 catalog from your own shell with `relay catalog import` before using the tools. Use the same state directory, host ID (the default is `t3`), and checkout root. Refresh the catalog through the same command if Relay asks for it. See [the catalog procedure](t3-live-checks.md#manual-procedure).
+Import the T3 catalog from your own shell with `relay catalog import` before using the tools. Use the same state directory, host ID (the default is `local`), and checkout root. Refresh the catalog through the same command if Relay asks for it. See [the catalog procedure](t3-live-checks.md#manual-procedure).
 
 | Tool | Arguments |
 |---|---|
@@ -68,3 +84,5 @@ Open new test threads in T3. Check that both Codex permission modes (`auto-accep
 ## Update and roll back
 
 Install updates to a separate versioned directory and point both settings entries at the new build. Restart the clients to reconnect. To roll back a test installation, restore the original settings files from their backups after stopping the clients. If other settings changed during the pilot, remove only the Relay entries or change them back to the previous install path.
+
+To update the instruction, review and replace the same section in both files, then use fresh threads to verify it. To roll back the instruction, restore the original files from their backups if they have no intervening edits. Otherwise, remove the appended section and its leading blank line while preserving the other edits.

@@ -15,7 +15,7 @@ const route = fc.record({ role: fc.constantFrom("sol", "sonnet", "terra", "astra
 test("generated policies and outcomes never retry a forbidden or previously tried route", () => {
   fc.assert(fc.property(
     fc.array(route, { maxLength: 8 }), fc.array(route, { maxLength: 8 }),
-    fc.array(fc.constantFrom("quality_failure", "unavailable"), { minLength: 4, maxLength: 8 }),
+    fc.array(fc.constantFrom("quality_failure", "unavailable", "dispatch_rejected"), { minLength: 4, maxLength: 8 }),
     fc.option(route, { nil: undefined }), fc.integer({ min: 1, max: 3 }),
     (fallback, escalation, outcomes, forbidden, limit) => {
       const policy = structuredClone(original);
@@ -54,18 +54,30 @@ test("generated policies and outcomes never retry a forbidden or previously trie
       }
 
       assert.equal(initial.action, "delegate");
-      const attempts: ResolvedRoute[] = [initial.route!];
+      const attempts: ResolvedRoute[] = [];
+      const rejected: ResolvedRoute[] = [];
+      let current = initial.route;
       for (const kind of outcomes) {
-        const next = nextAttempt(context, attempts, { kind });
+        assert.ok(current);
+        if (kind === "dispatch_rejected") rejected.push(current);
+        else attempts.push(current);
+        const next = nextAttempt(context, attempts, { kind }, rejected);
+        if (kind === "dispatch_rejected" && current.source === "primary" && row.fallback.length > 0) {
+          assert.equal(next.action, "fallback");
+        }
         if (!next.route) break;
-        assert.ok(!policy.limits.forbidden_models.includes(next.route.model));
-        assert.ok(!attempts.some((previous) => previous.model === next.route!.model
-          && effortRank[previous.effort] >= effortRank[next.route!.effort]));
-        assert.ok(!attempts.some((previous) => previous.source === next.route!.source));
-        attempts.push(next.route);
+        const proposed = next.route;
+        assert.ok(!policy.limits.forbidden_models.includes(proposed.model));
+        assert.ok(!attempts.some((previous) => previous.model === proposed.model
+          && effortRank[previous.effort] >= effortRank[proposed.effort]));
+        assert.ok(!rejected.some((previous) => previous.provider === proposed.provider
+          && previous.model === proposed.model && previous.effort === proposed.effort));
+        assert.ok(!attempts.some((previous) => previous.source === proposed.source));
+        current = proposed;
       }
       assert.ok(attempts.length <= limit);
-      assert.ok(attempts.length <= 3);
+      assert.ok(attempts.filter(({ source }) => source === "fallback").length <= 1);
+      assert.ok(attempts.filter(({ source }) => source === "escalation").length <= 1);
     },
   ), { numRuns: 300 });
 });

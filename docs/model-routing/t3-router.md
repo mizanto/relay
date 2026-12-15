@@ -185,7 +185,7 @@ The agent reports each transition with `relay report <decisionId>`. Relay return
 
 | Event | Response |
 |---|---|
-| T3 returns `model_unavailable` or `provider_unavailable` | No work started. Exclude the candidate and route again |
+| T3 returns `model_unavailable` or `provider_unavailable` | Record a rejected dispatch. Continue through fallback after a rejected primary or fallback, or through escalation after a rejected escalation |
 | T3 rejects an option as `invalid_request` | Stop and refresh the catalog. Don't retry with the option removed |
 | The response to `delegate_task` is lost | Repeat the identical call with the same `clientRequestId` in the same session |
 | A wait times out | The child is still running. Keep the task open |
@@ -193,13 +193,13 @@ The agent reports each transition with `relay report <decisionId>`. Relay return
 | `completed`, and `executedModel` differs from the request | Keep the result, mark the route mismatched, and stop further automation for this task |
 | `completed`, and checks pass | Close the decision and release the slot |
 | `completed`, and a specific check fails | Escalate once with the original task, diff, evidence, and open question |
-| `failed` with confirmed quota exhaustion or outage | Cancel the task, confirm it stopped, then use the fallback once |
+| `failed` with confirmed quota exhaustion or outage | Cancel the task, confirm it stopped, then record a temporary provider disable and use the fallback once |
 | `failed` with an unclear cause | Stop. The agent may inspect the child thread and report a confirmed cause |
 | Cancelled by the user, or blocked by authentication or policy | Stop. Never route around the decision |
 
 Cancellation matters before fallback because T3 or Claude may resume the original run after a quota reset. [`task_cancel`](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/apps/server/src/mcp/toolkits/orchestrator/tools.ts#L123-L136) is documented to stop later runs in the child thread. Verify this for a failed run that is waiting to resume.
 
-A task gets at most three started attempts, including one fallback and one escalation. Relay never repeats a model at the same or lower effort. The `escalation` list is ordered, and Relay uses the first eligible entry. If the list is empty or has no eligible entry, or if the escalation also fails its check, Relay returns `stop` with human review. [policy.md](policy.md) is the source for every row. For example, complex debugging (No. 27) allows Opus High once, while in-depth review and architecture go directly to a person. Rejected dispatches don't count as attempts, but each candidate can be rejected only once.
+A task gets at most three started attempts, including one fallback and one escalation. Relay never repeats a model at the same or lower effort. The `escalation` list is ordered, and Relay uses the first eligible entry. If the list is empty or has no eligible entry, or if the escalation also fails its check, Relay returns `stop` with human review. [policy.md](policy.md) is the source for every row. For example, complex debugging (No. 27) allows Opus High once, while in-depth review and architecture go directly to a person. Track rejected dispatches separately from started attempts, in the order they were rejected. A rejection consumes no attempt or fallback or escalation allowance. Skip each rejected provider, model, and effort combination for the rest of the decision. If the remaining escalation candidates are exhausted on a row marked for human review, return `stop` with `human_review`.
 
 ## Checkout safety
 

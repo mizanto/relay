@@ -4,7 +4,7 @@ import { requestSchema, type ResolvedRoute } from "./types.ts";
 
 export type Outcome = {
   kind: "passed" | "in_progress" | "approval_required" | "wait_timeout"
-    | "unavailable" | "quality_failure" | "permission_denied" | "cancelled" | "unknown";
+    | "unavailable" | "quality_failure" | "dispatch_rejected" | "permission_denied" | "cancelled" | "unknown";
 };
 
 export type NextAttempt =
@@ -13,9 +13,10 @@ export type NextAttempt =
 
 export function nextAttempt(
   context: RouteContext, attempts: readonly ResolvedRoute[], outcome: Outcome,
+  rejected: readonly ResolvedRoute[] = [],
 ): NextAttempt {
   const stop = (reason: string): NextAttempt => ({ action: "stop", reason });
-  if (attempts.length === 0) return stop("no_attempt");
+  if (attempts.length === 0 && outcome.kind !== "dispatch_rejected") return stop("no_attempt");
 
   switch (outcome.kind) {
     case "passed":
@@ -26,6 +27,7 @@ export function nextAttempt(
       return { action: "wait", reason: outcome.kind };
     case "unavailable":
     case "quality_failure":
+    case "dispatch_rejected":
       break;
     case "permission_denied":
     case "cancelled":
@@ -45,7 +47,9 @@ export function nextAttempt(
   const task = taskForRequest(policy.data, request.data);
   if (!task) return stop("unknown_category");
 
-  const escalation = outcome.kind === "quality_failure";
+  const lastRejected = outcome.kind === "dispatch_rejected" ? rejected.at(-1) : undefined;
+  if (outcome.kind === "dispatch_rejected" && !lastRejected) return stop("no_rejected_dispatch");
+  const escalation = outcome.kind === "quality_failure" || lastRejected?.source === "escalation";
   if (attempts.some(({ source }) => source === "escalation")) {
     return stop(task.human_review ? "human_review" : "escalation_used");
   }
@@ -58,9 +62,12 @@ export function nextAttempt(
 
   const source = escalation ? "escalation" : "fallback";
   for (const spec of task[source]) {
-    const model = policy.data.roles[spec.role]?.model;
-    if (attempts.some((attempt) => attempt.model === model
+    const role = policy.data.roles[spec.role];
+    if (!role) continue;
+    if (attempts.some((attempt) => attempt.model === role.model
         && effortRank[attempt.effort] >= effortRank[spec.effort])) continue;
+    if (rejected.some((route) => route.provider === role.provider && route.model === role.model
+        && route.effort === spec.effort)) continue;
 
     const { routes, refresh } = inspectCandidates(
       { ...context, policy: policy.data, request: request.data }, [{ ...spec, source }],

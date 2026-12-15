@@ -116,3 +116,72 @@ test("recommends an escalation with unverified required capabilities", () => {
   assert.equal(result.action, "escalate");
   assert.deepEqual(result.route?.unverified, ["tools", "inputs"]);
 });
+
+test("rejected primary and fallback dispatches leave room for the next fallback", () => {
+  const context = structuredClone(base);
+  context.policy.limits.max_attempts = 1;
+  const task = context.policy.tasks.routine_review!;
+  const primary = attempt(task.primary, "primary");
+  const sonnet = attempt(task.fallback[0]!, "fallback");
+  task.fallback.push(task.fallback[0]!, { role: "opus", effort: "medium" });
+  const opus = attempt(task.fallback[2]!, "fallback");
+  const outcome = { kind: "dispatch_rejected" } as const;
+
+  assert.deepEqual(nextAttempt(context, [], outcome, [primary]),
+    { action: "fallback", reason: "dispatch_rejected", route: sonnet });
+  assert.deepEqual(nextAttempt(context, [], outcome, [primary, sonnet]),
+    { action: "fallback", reason: "dispatch_rejected", route: opus });
+  assert.deepEqual(nextAttempt(context, [], outcome, [primary, sonnet, opus]),
+    { action: "stop", reason: "no_eligible_fallback" });
+  assert.deepEqual(nextAttempt(context, [], outcome), { action: "stop", reason: "no_rejected_dispatch" });
+});
+
+test("rejected Terra dispatch leaves Sonnet eligible for the same escalation", () => {
+  const context = structuredClone(base);
+  context.request.category = "extract_structured_data";
+  context.policy.limits.max_attempts = 2;
+  const task = policy.tasks.extract_structured_data!;
+  const primary = attempt(task.primary, "primary");
+  const terra = attempt(task.escalation[0]!, "escalation");
+  const sonnet = attempt(task.escalation[1]!, "escalation");
+  const outcome = { kind: "dispatch_rejected" } as const;
+
+  assert.deepEqual(nextAttempt(context, [primary], outcome, [terra]),
+    { action: "escalate", reason: "dispatch_rejected", route: sonnet });
+  assert.deepEqual(nextAttempt(context, [primary], outcome, [terra, sonnet]),
+    { action: "stop", reason: "no_eligible_escalation" });
+  assert.deepEqual(nextAttempt(context, [primary, sonnet], { kind: "quality_failure" }, [terra]),
+    { action: "stop", reason: "escalation_used" });
+});
+
+test("an exhausted rejected escalation leads to human review for complex debugging", () => {
+  const context = { ...base, request: { ...base.request, category: "complex_debugging" } };
+  const task = policy.tasks.complex_debugging!;
+  const primary = attempt(task.primary, "primary");
+  const rejected = attempt(task.escalation[0]!, "escalation");
+  assert.deepEqual(nextAttempt(context, [primary], { kind: "dispatch_rejected" }, [rejected]),
+    { action: "stop", reason: "human_review" });
+});
+
+test("a rejected route stays excluded even after a later started attempt", () => {
+  const context = structuredClone(base);
+  context.request.category = "implement_feature";
+  const task = context.policy.tasks.implement_feature!;
+  task.primary = task.escalation[0]!;
+  const rejected = attempt(task.primary, "primary");
+  const fallback = attempt(task.fallback[0]!, "fallback");
+  assert.deepEqual(nextAttempt(context, [fallback], { kind: "quality_failure" }, [rejected]),
+    { action: "stop", reason: "no_eligible_escalation" });
+});
+
+test("a temporary provider disable also applies to a later quality escalation", () => {
+  const context = { ...base, availability: { disabledUntil: { openai: now + 1 } } };
+  const task = policy.tasks.routine_review!;
+  const primary = attempt(task.primary, "primary");
+  const fallback = attempt(task.fallback[0]!, "fallback");
+  assert.equal(nextAttempt(context, [primary], { kind: "unavailable" }).route?.role, "sonnet");
+  assert.deepEqual(nextAttempt(context, [primary, fallback], { kind: "quality_failure" }),
+    { action: "stop", reason: "no_eligible_escalation" });
+  assert.equal(nextAttempt({ ...context, now: now + 1 }, [primary, fallback],
+    { kind: "quality_failure" }).route?.role, "astra");
+});

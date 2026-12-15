@@ -152,7 +152,7 @@ The core applies these steps in order and records a reason for every exclusion.
 5. Return `refresh_catalog` if the catalog is missing or stale, or if a candidate may be hidden by a shortened list. Then exclude candidates that are outside the policy limits, manually disabled, absent from the catalog, or missing a required effort, tool, or input type.
 6. Apply quota signals. Exclude a provider with a confirmed exhausted window until its reset. An unknown quota leaves the primary route in place.
 7. If the caller already matches the selected route and independence isn't required, return `direct`.
-8. Check billing and the writer slot. Return `manual` if billing is unverified and `stop` if another writer holds the checkout.
+8. Check the project allowlist and billing. Return `manual` if the project is outside the allowlist or billing is unverified. For a shared writer, return `stop` if another writer holds its checkout slot.
 9. Return `delegate`.
 
 If no candidate remains, return `stop`. If the only missing condition is independence, say so explicitly and offer a local check.
@@ -191,8 +191,8 @@ A task gets at most three started attempts, including one fallback and one escal
 
 - **Slots.** Relay allows two concurrent children per user and one writer per checkout. Slots are reserved atomically when Relay returns `delegate`.
 - **Stale slots.** A writer slot never expires automatically. `relay status` shows it, and `relay release` clears it after the task is confirmed stopped.
-- **Writers.** Use `shared` isolation when the task depends on uncommitted changes. The parent must not edit until the child finishes. Use `worktree` for independent work based on a commit.
-- **Reviewers.** Use `worktree` when the reviewed state is committed. Otherwise use `shared`, and compare Git fingerprints before and after. A changed fingerprint invalidates the read-only claim and is shown to the user. Relay never reverts the changes.
+- **Writers.** Use `shared` isolation unless the request asks for `worktree`. A shared writer holds its checkout slot, and the parent waits until the child finishes before editing. A worktree writer counts only toward the two-child limit.
+- **Reviewers.** Use `worktree` in a clean Git checkout. Otherwise use `shared`, and compare Git fingerprints before and after. A changed fingerprint invalidates the read-only claim and is shown to the user. Relay never reverts the changes.
 - **Outside Git.** Allow one child at a time. Relay can't verify read-only behavior there and says so in the decision.
 - **Depth.** Every brief forbids further delegation. No depth limit was found in T3's `delegate_task` handler, so this remains an instruction.
 
@@ -242,6 +242,7 @@ escalation = [{ role = "sol", effort = "high" }]
 ```toml
 # hosts.toml
 attestation_days = 30
+allowed_projects = []
 
 [t3.instances.codex]
 provider = "openai"
@@ -249,9 +250,9 @@ billing = "included_only"
 verified_on = 2026-12-15
 ```
 
-State lives in `~/.local/state/model-routing/`. It contains catalogs, slots, manual disables, quota snapshots, and a decision log. The log stores IDs, category, versions, route, reasons, timing, and check results. It excludes prompts, code, summaries, and credentials. A project path is stored as a hash in the log. Slot files keep the real path so the user can resolve conflicts.
+State lives in one SQLite database in `~/.local/state/model-routing/`, accessed through the built-in Node SQLite module. Transactions handle concurrent commands and crash recovery. The database contains catalogs, slots, manual disables, quota snapshots, and a decision log. The log stores IDs, category, versions, route, reasons, timing, and check results. It excludes prompts, code, summaries, and credentials. A project path is stored as a hash in the log. Slot records keep the real path so the user can resolve conflicts.
 
-T3 has no confirmed stable quota export, so the T3 adapter only reads quota snapshots written by other adapters. In the first release, use `relay provider disable <provider> --until <time>` when a limit is reached.
+The core accepts normalized quota input. Snapshot loading starts when an adapter produces snapshots. In the first release, use `relay provider disable <provider> --until <time>` when a limit is reached.
 
 ## User-level instruction
 

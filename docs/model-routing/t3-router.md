@@ -283,6 +283,8 @@ Live checks use a test project after the user confirms billing for both instance
 
 ## Delivery order
 
+The [implementation plan](../plans/2026-12-15-t3-router.md) breaks these steps into tasks for a coding agent.
+
 | Step | Result | Exit condition |
 |---|---|---|
 | 1 | Policy schema, 36 rows, and core | Table and property tests pass |

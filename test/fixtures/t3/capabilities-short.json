@@ -1,0 +1,88 @@
+{
+  "parentThreadId": null,
+  "inheritedProviderInstanceId": null,
+  "inheritedModel": null,
+  "runtimeMode": "approval-required",
+  "interactionMode": "default",
+  "providers": [
+    {
+      "providerInstanceId": "codex",
+      "driverKind": "codex",
+      "displayName": null,
+      "models": [
+        {
+          "id": "gpt-6.2-sol",
+          "options": [
+            {
+              "id": "reasoningEffort",
+              "values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh"
+              ],
+              "default": "medium"
+            },
+            {
+              "id": "serviceTier",
+              "values": [
+                "default",
+                "fast"
+              ],
+              "default": "default"
+            }
+          ]
+        }
+      ],
+      "canRunChildTask": true,
+      "canRunCrossProviderChildTask": true,
+      "constraints": [],
+      "omittedModels": 3
+    },
+    {
+      "providerInstanceId": "claude",
+      "driverKind": "claudeAgent",
+      "displayName": null,
+      "models": [
+        {
+          "id": "claude-sonnet-5-5",
+          "options": [
+            {
+              "id": "effort",
+              "values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "default": "medium"
+            },
+            {
+              "id": "fastMode",
+              "values": [
+                false,
+                true
+              ],
+              "default": false
+            }
+          ]
+        }
+      ],
+      "canRunChildTask": true,
+      "canRunCrossProviderChildTask": true,
+      "constraints": [],
+      "omittedModels": 2
+    }
+  ],
+  "features": {
+    "appOwnedSubagents": true,
+    "asyncPolling": true,
+    "cancellation": true,
+    "batchThreadCreation": true,
+    "threadManagement": true,
+    "incrementalThreadRead": true,
+    "scheduledTasks": true,
+    "maxBatchThreads": 20
+  }
+}

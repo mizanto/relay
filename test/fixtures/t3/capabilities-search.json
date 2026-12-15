@@ -1,0 +1,61 @@
+{
+  "parentThreadId": null,
+  "inheritedProviderInstanceId": null,
+  "inheritedModel": null,
+  "runtimeMode": "approval-required",
+  "interactionMode": "default",
+  "providers": [
+    {
+      "providerInstanceId": "codex",
+      "driverKind": "codex",
+      "displayName": null,
+      "models": [
+        {
+          "id": "gpt-6.3-astra",
+          "options": [
+            {
+              "id": "reasoningEffort",
+              "values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh"
+              ],
+              "default": "medium"
+            },
+            {
+              "id": "serviceTier",
+              "values": [
+                "default",
+                "fast"
+              ],
+              "default": "default"
+            }
+          ]
+        }
+      ],
+      "canRunChildTask": true,
+      "canRunCrossProviderChildTask": true,
+      "constraints": []
+    },
+    {
+      "providerInstanceId": "claude",
+      "driverKind": "claudeAgent",
+      "displayName": null,
+      "models": [],
+      "canRunChildTask": true,
+      "canRunCrossProviderChildTask": true,
+      "constraints": []
+    }
+  ],
+  "features": {
+    "appOwnedSubagents": true,
+    "asyncPolling": true,
+    "cancellation": true,
+    "batchThreadCreation": true,
+    "threadManagement": true,
+    "incrementalThreadRead": true,
+    "scheduledTasks": true,
+    "maxBatchThreads": 20
+  }
+}

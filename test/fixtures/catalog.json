@@ -1,0 +1,142 @@
+{
+  "observedAt": 1797336000000,
+  "providers": [
+    {
+      "provider": "openai",
+      "instance": "sample-openai",
+      "account": "fixture-openai",
+      "coverage": "complete",
+      "models": [
+        {
+          "model": "gpt-6-luna",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "tools": [
+            "shell"
+          ],
+          "inputs": [
+            "text"
+          ],
+          "standardSpeed": true,
+          "access": "subscription",
+          "quotaGroup": "overall"
+        },
+        {
+          "model": "gpt-6.1-terra",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "tools": [
+            "shell"
+          ],
+          "inputs": [
+            "text",
+            "image"
+          ],
+          "standardSpeed": true,
+          "access": "subscription",
+          "quotaGroup": "overall"
+        },
+        {
+          "model": "gpt-6.2-sol",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "tools": [
+            "shell"
+          ],
+          "inputs": [
+            "text"
+          ],
+          "standardSpeed": true,
+          "access": "subscription",
+          "quotaGroup": "overall"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "tools": [
+            "shell"
+          ],
+          "inputs": [
+            "text"
+          ],
+          "standardSpeed": true,
+          "access": "subscription",
+          "quotaGroup": "overall"
+        }
+      ]
+    },
+    {
+      "provider": "anthropic",
+      "instance": "sample-anthropic",
+      "account": "fixture-anthropic",
+      "coverage": "complete",
+      "models": [
+        {
+          "model": "claude-haiku-5-5",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "tools": [
+            "shell"
+          ],
+          "inputs": [
+            "text"
+          ],
+          "standardSpeed": true,
+          "access": "subscription",
+          "quotaGroup": "overall"
+        },
+        {
+          "model": "claude-sonnet-5-5",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "tools": [
+            "shell"
+          ],
+          "inputs": [
+            "text",
+            "image"
+          ],
+          "standardSpeed": true,
+          "access": "subscription",
+          "quotaGroup": "overall"
+        },
+        {
+          "model": "claude-opus-5-5",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "tools": [
+            "shell"
+          ],
+          "inputs": [
+            "text"
+          ],
+          "standardSpeed": true,
+          "access": "subscription",
+          "quotaGroup": "overall"
+        }
+      ]
+    }
+  ]
+}

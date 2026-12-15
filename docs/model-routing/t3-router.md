@@ -141,6 +141,18 @@ The agent adds `task` and `title` to `dispatch`, then calls `delegate_task`. Ins
 | `manual` | Show the recommendation to the user. Relay can't confirm that automatic execution is allowed |
 | `stop` | Save a checkpoint and explain the block or request human review |
 
+### Running the local dry run
+
+Use Node 24 and run `npm ci` and `npm run build` from the repository. The built command takes the request above on stdin. Pass the paths to the policy and normalized catalog explicitly.
+
+```sh
+./dist/cli/main.js route --policy config/policy.toml --catalog /path/to/catalog.json < request.json
+```
+
+The catalog lists each provider's instance and models, including available efforts, tools, input formats, standard-speed support, and access type. The `observedAt` field uses Unix milliseconds. Catalog timestamps expire after 24 hours. [Synthetic catalog example](../../test/fixtures/catalog.json)
+
+The command writes JSON decisions to stdout and errors to stderr. A proposed delegation becomes `manual` with the `dry_run` reason and a resolved model, instance, and effort. A missing catalog file returns `refresh_catalog` when the request needs catalog data. Invalid policy data produces a `stop` decision and a failing exit status. Invalid request or catalog data produce diagnostics with a failing exit status.
+
 ## Route selection
 
 The core applies these steps in order and records a reason for every exclusion.

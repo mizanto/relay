@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { supportedCatalog } from "../adapters/t3/catalog.ts";
 import type { Policy } from "../core/policy.ts";
-import { catalogSchema, type Catalog, type Decision } from "../core/types.ts";
+import { catalogObservedFor, catalogSchema, type Catalog, type Decision } from "../core/types.ts";
 import type { State } from "./state.ts";
 
 export function readCatalog(path: string): Catalog | undefined {
@@ -48,7 +48,7 @@ export type RefreshHint = { search: string[] };
  * Allows one refresh for each distinct problem. If a catalog was imported after the request and the
  * same problem remains, the decision becomes a stop.
  */
-export function boundRefresh(state: State, scope: CatalogScope, decision: Decision, importedAt: number,
+export function boundRefresh(state: State, scope: CatalogScope, decision: Decision, source: CatalogSource,
   policy: Policy, now: number): { decision: Decision; hint?: RefreshHint } {
   const { host, projectId } = scope;
   if (decision.action !== "refresh_catalog") {
@@ -58,6 +58,11 @@ export function boundRefresh(state: State, scope: CatalogScope, decision: Decisi
   const hidden = decision.excluded.filter(({ reason }) => reason === "catalog_short_list").map(({ role }) => role).sort();
   const signature = [decision.reasons[0], ...hidden].join(":");
   const ticket = state.refreshTicket(host, projectId);
+  // A search counts only for the models it searched for, so an unrelated search is no refresh.
+  const importedAt = Math.max(source.importedAt, ...hidden.flatMap((role) => {
+    const model = policy.roles[role]?.model;
+    return model && source.catalog ? [catalogObservedFor(source.catalog, model)] : [];
+  }));
   if (ticket?.signature === signature && importedAt > ticket.requestedAt) {
     return { decision: { ...decision, action: "stop", reasons: ["catalog_refresh_failed"] } };
   }

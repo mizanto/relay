@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { importCapabilities, supportedCatalog } from "../../../src/adapters/t3/catalog.ts";
 import { readPolicy } from "../../../src/cli/policy-file.ts";
 import { selectRoute } from "../../../src/core/route.ts";
+import { catalogObservedFor } from "../../../src/core/types.ts";
 import type { Request } from "../../../src/core/types.ts";
 
 const policy = readPolicy(new URL("../../../config/policy.toml", import.meta.url));
@@ -114,16 +115,42 @@ test("a model hidden by a short list is not absent until a search confirms it", 
 test("a search that is cut off by the list limit does not confirm absence", () => {
   const raw = fixture("capabilities-search-absent.json");
   raw.providers[0].omittedModels = 5;
-  const { catalog } = importCapabilities(raw, { policy, now, search: "gpt-6.3-astra" });
+  const previous = importCapabilities(fixture("capabilities-short.json"), { policy, now }).catalog;
+  const { catalog } = importCapabilities(raw, { policy, now: now + 1000, search: "gpt-6.3-astra", previous });
   assert.equal(catalog.providers[0]!.absent, undefined);
 });
 
-test("a stale previous catalog is not merged into a search result", () => {
+test("a search needs a current catalog to extend", () => {
   const short = importCapabilities(fixture("capabilities-short.json"), { policy, now });
   const later = now + 25 * 60 * 60 * 1000;
-  const { catalog } = importCapabilities(fixture("capabilities-search.json"), {
-    policy, now: later, search: "gpt-6.3-astra", previous: short.catalog });
-  assert.deepEqual(catalog.providers[0]!.models.map(({ model }) => model), ["gpt-6.3-astra"]);
+  const search = (previous?: typeof short.catalog, at = later) => () => importCapabilities(
+    fixture("capabilities-search.json"), { policy, now: at, search: "gpt-6.3-astra", previous });
+  assert.throws(search(short.catalog), /current stored catalog/);
+  assert.throws(search(undefined, now), /current stored catalog/);
+});
+
+test("a search keeps the catalog's age and records only the searched model", () => {
+  const short = importCapabilities(fixture("capabilities-short.json"), { policy, now });
+  const at = now + 23 * 60 * 60 * 1000;
+  const found = importCapabilities(fixture("capabilities-search.json"), {
+    policy, now: at, search: "gpt-6.3-astra", previous: short.catalog });
+  assert.equal(found.catalog.observedAt, now);
+  assert.deepEqual(found.catalog.searched, { "gpt-6.3-astra": at });
+  assert.equal(catalogObservedFor(found.catalog, "gpt-6.3-astra"), at);
+  assert.equal(catalogObservedFor(found.catalog, "gpt-6.2-sol"), now);
+  // The search does not extend the other data past its original expiry.
+  const expired = selectRoute({ policy, request, catalog: found.catalog, now: now + 24 * 60 * 60 * 1000 });
+  assert.deepEqual(expired.reasons, ["catalog_stale"]);
+});
+
+test("a search result without a provider keeps that provider's earlier data", () => {
+  const full = importCapabilities(fixture("capabilities-full.json"), { policy, now });
+  const raw = fixture("capabilities-search.json");
+  raw.providers = raw.providers.filter(({ driverKind }: { driverKind: string }) => driverKind === "codex");
+  const found = importCapabilities(raw, { policy, now: now + 1000, search: "gpt-6.3-astra", previous: full.catalog });
+  assert.deepEqual(found.catalog.providers.find(({ provider }) => provider === "anthropic"),
+    full.catalog.providers.find(({ provider }) => provider === "anthropic"));
+  assert.equal(found.catalog.providers.length, 2);
 });
 
 test("a stale stored catalog asks for a refresh", () => {

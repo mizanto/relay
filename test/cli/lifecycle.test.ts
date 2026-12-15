@@ -191,6 +191,21 @@ test("an options rejection followed by a catalog that predates it stops", (t) =>
   assert.equal(f.cli(["status"]).slots.length, 0);
 });
 
+test("a search for another model is no refresh after an options rejection", (t) => {
+  const f = fixture(t);
+  const raw = JSON.parse(readFileSync(new URL("../fixtures/t3/capabilities-full.json", import.meta.url), "utf8"));
+  const stored = (sequence: number, kind: string, fields: object = {}) =>
+    f.cli(["report", f.id, "--policy", f.policy], { sequence, attempt: 1, kind, ...fields });
+  assert.equal(f.cli(["catalog", "import", "--policy", f.policy, "--project", f.project], raw).action, "imported");
+  assert.equal(stored(1, "invalid_request").action, "refresh_catalog");
+  const other = JSON.parse(JSON.stringify(raw));
+  for (const entry of other.providers) entry.models = entry.models.filter(({ id }: { id: string }) => id === "gpt-6.1-terra");
+  const searched = f.cli(["catalog", "import", "--policy", f.policy, "--project", f.project, "--search", "gpt-6.1-terra"], other);
+  assert.equal(searched.action, "imported");
+  assert.deepEqual(stored(2, "catalog_refreshed", { request: f.request }),
+    { action: "stop", reason: "catalog_predates_rejection" });
+});
+
 test("every transition may refresh the catalog once and then stops", (t) => {
   const missing = (f: ReturnType<typeof fixture>) => f.catalog + ".missing";
   const scenarios: Array<[string, (f: ReturnType<typeof fixture>) => unknown]> = [

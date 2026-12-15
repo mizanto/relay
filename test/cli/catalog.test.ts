@@ -159,3 +159,28 @@ test("a catalog imported for an empty provider list stops instead of looping", (
   const decision = f.route(a);
   assert.deepEqual([decision.action, decision.reasons], ["stop", ["no_eligible_route"]]);
 });
+
+test("a search keeps the stored import time and does not count as another model's refresh", (t) => {
+  const f = fixture(t);
+  const [a] = f.projects;
+  assert.equal(f.importCatalog(a, f.shortRaw()).status, 0);
+  const before = f.sql("SELECT imported_at, catalog FROM catalogs")[0] as { imported_at: number; catalog: string };
+  assert.equal(f.route(a).action, "refresh_catalog");
+
+  // A search for a model that is not hidden does not resolve the short list, and it is no refresh.
+  const raw = t3("capabilities-full.json");
+  for (const entry of raw.providers) entry.models = entry.models.filter(({ id }: { id: string }) => id === "gpt-6.1-terra");
+  assert.equal(f.importCatalog(a, raw, "--search", "gpt-6.1-terra").status, 0);
+  const after = f.sql("SELECT imported_at, catalog FROM catalogs")[0] as { imported_at: number; catalog: string };
+  assert.equal(after.imported_at, before.imported_at);
+  assert.equal(JSON.parse(after.catalog).observedAt, JSON.parse(before.catalog).observedAt);
+  const again = f.route(a);
+  assert.deepEqual([again.action, again.reasons], ["refresh_catalog", ["catalog_short_list"]]);
+});
+
+test("a search without a current stored catalog is rejected", (t) => {
+  const f = fixture(t);
+  const result = f.importCatalog(f.projects[0], t3("capabilities-search.json"), "--search", "gpt-6.3-astra");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /current stored catalog/);
+});

@@ -59,7 +59,9 @@ export function runCatalog(args: string[]): number {
       try {
         const imported = importCapabilities(raw, { policy, now, search: values.search, instances,
           previous: values.search ? stored?.catalog : undefined });
-        state.saveCatalog(host, checkout.id, imported.catalog, { ...(values.search ? stored?.versions : {}), ...versions }, now);
+        // A search keeps the stored import time, because it refreshed one model and not the catalog.
+        const importedAt = values.search && stored ? stored.importedAt : now;
+        state.saveCatalog(host, checkout.id, imported.catalog, { ...(values.search ? stored?.versions : {}), ...versions }, importedAt);
         return imported;
       } catch (error) {
         return error instanceof Error ? error : new Error("Invalid capabilities");

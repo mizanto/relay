@@ -8,7 +8,7 @@ import { normalizeT3Report, observeModel, t3ReportSchema } from "../adapters/t3/
 import { buildDispatch, type Dispatch } from "../adapters/t3/dispatch.ts";
 import { applyBillingGate, type HostConfig } from "../core/billing.ts";
 import { inspectCandidates, type RouteContext } from "../core/route.ts";
-import { requestSchema, type Decision, type ResolvedRoute } from "../core/types.ts";
+import { catalogObservedFor, requestSchema, type Decision, type ResolvedRoute } from "../core/types.ts";
 import { resolveCheckout } from "./checkout.ts";
 import { fingerprintCheckout } from "./git-fingerprint.ts";
 import { readHostConfig } from "./host-config.ts";
@@ -221,7 +221,7 @@ function processReport(directory: string, id: string, report: Report,
     if ("until" in report && report.until <= now) return stop("invalid_disable_expiry");
     if (report.kind === "catalog_refreshed" && lifecycle.pending === "invalid_request"
         && lifecycle.optionsRejectedAt !== undefined
-        && (context?.catalog?.observedAt ?? 0) <= lifecycle.optionsRejectedAt) {
+        && (context?.catalog ? catalogObservedFor(context.catalog, lifecycle.route.model) : 0) <= lifecycle.optionsRejectedAt) {
       const result = stop(context?.catalog ? "catalog_predates_rejection" : "catalog_missing");
       lifecycle.phase = "closed";
       state.saveReport(id, { ...lifecycle, sequence: report.sequence }, report.kind, digest, result);

@@ -44,7 +44,10 @@ const providerSchema = z.strictObject({
 });
 
 export const catalogSchema = z.strictObject({
+  /** When the whole catalog was last read in full. A search never moves it. */
   observedAt: time,
+  /** When a single model was last searched for. It proves nothing about other models. */
+  searched: z.record(name, time).optional(),
   providers: z.array(providerSchema).refine(
     (providers) => new Set(providers.map(({ provider }) => provider)).size === providers.length
       && new Set(providers.map(({ instance }) => instance)).size === providers.length,
@@ -52,6 +55,11 @@ export const catalogSchema = z.strictObject({
   ),
 });
 export type Catalog = z.infer<typeof catalogSchema>;
+
+/** The latest time the catalog was observed for one model: a full import or a search for it. */
+export function catalogObservedFor(catalog: Catalog, model: string): number {
+  return Math.max(catalog.observedAt, catalog.searched?.[model] ?? 0);
+}
 
 const quotaSchema = z.strictObject({
   provider: name,

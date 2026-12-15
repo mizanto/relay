@@ -68,6 +68,7 @@ export function importCapabilities(raw: unknown, options: ImportOptions): { cata
   const diagnostics: string[] = [];
   const previous = options.previous && options.previous.observedAt <= now
     && now - options.previous.observedAt < CATALOG_LIFETIME ? options.previous : undefined;
+  if (search && !previous) throw new Error("A search needs a current stored catalog to extend");
 
   const candidates = new Map<string, typeof parsed.data.providers>();
   for (const entry of parsed.data.providers) {
@@ -86,6 +87,7 @@ export function importCapabilities(raw: unknown, options: ImportOptions): { cata
   }
 
   const providers: CatalogProvider[] = [];
+  const searchedProviders = new Set<string>();
   for (const [provider, entries] of candidates) {
     const preferred = entries.find(({ providerInstanceId }) => providerInstanceId === options.instances?.[provider]);
     const entry = preferred ?? (entries.length === 1 ? entries[0] : undefined);
@@ -103,18 +105,33 @@ export function importCapabilities(raw: unknown, options: ImportOptions): { cata
       providers.push({ provider, instance: entry.providerInstanceId, coverage: omitted > 0 ? "short" : "complete", models: listed });
       continue;
     }
-    const base = previous?.providers.find((candidate) =>
-      candidate.provider === provider && candidate.instance === entry.providerInstanceId);
+    const base = previous!.providers.find((candidate) => candidate.provider === provider);
+    if (!base || base.instance !== entry.providerInstanceId) {
+      // Another instance can't extend the stored data, so the stored provider stays as it was.
+      diagnostics.push(`search_instance_mismatch:${provider}`);
+      continue;
+    }
+    searchedProviders.add(provider);
     const found = new Set(listed.map(({ model }) => model));
-    const absent = new Set((base?.absent ?? []).filter((id) => !found.has(id)));
+    const absent = new Set((base.absent ?? []).filter((id) => !found.has(id)));
     if (wantedIds.has(search) && !found.has(search) && omitted === 0) absent.add(search);
-    const models = [...(base?.models ?? []).filter(({ model }) => !found.has(model)), ...listed];
     providers.push({
-      provider, instance: entry.providerInstanceId, coverage: base?.coverage ?? "short", models,
+      provider, instance: base.instance, coverage: base.coverage,
+      models: [...base.models.filter(({ model }) => !found.has(model)), ...listed],
       ...(absent.size ? { absent: [...absent].sort() } : {}),
     });
   }
-  return { catalog: catalogSchema.parse({ observedAt: now, providers }), diagnostics };
+  if (!search) return { catalog: catalogSchema.parse({ observedAt: now, providers }), diagnostics };
+
+  // A search changes only what it searched for. Other providers keep their data, and the catalog keeps its age.
+  const ordered = previous!.providers.map((stored) => providers.find(({ provider }) => provider === stored.provider) ?? stored);
+  const searched = { ...previous!.searched,
+    ...([...searchedProviders].some((provider) => wanted[provider]?.has(search)) ? { [search]: now } : {}) };
+  return {
+    catalog: catalogSchema.parse({ observedAt: previous!.observedAt, providers: ordered,
+      ...(Object.keys(searched).length ? { searched } : {}) }),
+    diagnostics,
+  };
 }
 
 /** Drops providers whose driver has no table entry, whatever the catalog's source. */

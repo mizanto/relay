@@ -85,7 +85,7 @@ export function runRoute(args: string[]): number {
         const source = explicit ?? storedCatalog(state, scope);
         const selected = selectRoute({ policy, request, catalog: source.catalog, now,
           availability: { disabledUntil: state.disabledUntil(now) } });
-        const bounded = boundRefresh(state, scope, selected, source.importedAt, policy, now);
+        const bounded = boundRefresh(state, scope, selected, source, policy, now);
         recommendation = bounded.decision;
         hint = bounded.hint;
         if (recommendation.route && !launch) {

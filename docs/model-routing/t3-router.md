@@ -133,7 +133,11 @@ The agent runs `relay route --json` and passes the request on stdin. The request
 
 The agent adds `task` and `title` to `dispatch`, then calls `delegate_task`. Instance IDs in these examples are placeholders. The real values come from the catalog. The live server uses `codex` and `claudeAgent`.
 
-In this iteration every would-be delegation is a `manual` decision with the `dry_run` reason. It carries the `dispatch` object and `dispatchPreview: true`. The preview shows exactly what a later delegation would send. It doesn't authorize a launch. Fallback and escalation offers from `relay report` carry the same fields.
+`delegate` needs all of these at once: the project is in `allowed_projects`, the selected instance has a current billing attestation, the catalog is fresh, the slot is reserved, and the dispatch arguments exist. Relay checks the allowlist first and billing second. A refusal is `manual` with `project_not_allowed` or `billing_unconfirmed`, and it takes no slot. A `manual` decision with a route also carries `dispatch` and `dispatchPreview: true`. The preview shows what a delegation would send and doesn't authorize a launch. A `delegate` decision carries `dispatch` without a preview flag and without the `dry_run` reason. Fallback and escalation offers from `relay report` pass the same gate again, and the decision stores its lifecycle so `relay report` can follow it.
+
+- **Allowlist.** `allowed_projects` in `hosts.toml` is empty by default and holds absolute paths. Relay resolves each entry and compares it with the real root of the request's checkout. An entry covers that checkout only, not a nested repository, another worktree, or a subfolder entry of a repository. A request from a subfolder resolves to its checkout root.
+- **Storing the decision.** The slot, decision, and lifecycle are written in one transaction before `delegate` is printed. If the state can't be written, the answer is never `delegate`.
+- **Rechecking in the transaction.** Isolation and the shared reader's fingerprint are prepared outside SQLite, because they read the checkout. The transaction rereads the policy, `hosts.toml`, catalog, provider disables, clock, and checkout identity. It accepts the preparation only if no shared writer took or released the checkout since the preparation began. Otherwise Relay prepares again. After three rounds it returns `stop` with `checkout_changed`.
 
 - **Isolation** is chosen once, and the dispatch and the slot reservation both use the result. A reader gets `worktree` in a clean Git checkout (nothing modified, staged, or untracked) and `shared` otherwise. A writer gets `shared` unless the request sets `"isolation": "worktree"`. A worktree outside Git isn't possible, so that request stops with `worktree_unavailable`.
 - **Options** always include the effort and, when the model may expose a speed option, its standard value. The option IDs come from the driver table. A model that the catalog marks without a speed option gets no speed value.
@@ -148,7 +152,7 @@ In this iteration every would-be delegation is a `manual` decision with the `dry
 | `manual` | Show the recommendation to the user. Relay can't confirm that automatic execution is allowed |
 | `stop` | Save a checkpoint and explain the block or request human review |
 
-### Running the local dry run
+### Running the local router
 
 Use Node 24 and run `npm ci` and `npm run build` from the repository. The built command takes the request above on stdin. Pass the policy path, and pass a normalized catalog explicitly with `--catalog` or let the command use the catalog stored by `relay catalog import`.
 
@@ -158,7 +162,7 @@ Use Node 24 and run `npm ci` and `npm run build` from the repository. The built 
 
 The catalog lists each provider's instance and models, including available efforts, standard-speed support, and access type. The tool and input arrays may be omitted when the source provides no information. Empty arrays confirm that none are available. The `observedAt` field uses Unix milliseconds. Catalog timestamps expire after 24 hours. [Synthetic catalog example](../../test/fixtures/catalog.json)
 
-The command writes JSON decisions to stdout and errors to stderr. A proposed delegation becomes `manual` with the `dry_run` reason and a resolved model, instance, and effort. A missing catalog file returns `refresh_catalog` when the request needs catalog data. Invalid policy data produces a `stop` decision and a failing exit status. Invalid request or catalog data produce diagnostics with a failing exit status.
+The command writes JSON decisions to stdout and errors to stderr. A proposed delegation becomes `delegate` only when the gate above passes. Otherwise it is `manual` with its reason, a resolved model, instance, and effort. A missing catalog file returns `refresh_catalog` when the request needs catalog data. Invalid policy data produces a `stop` decision and a failing exit status. Invalid request or catalog data produce diagnostics with a failing exit status.
 
 ## Route selection
 
@@ -205,7 +209,7 @@ A stored catalog avoids repeating this output for every task. Since the agent co
 
 The agent reports each transition with `relay report <decisionId>` and a JSON object on stdin. Each active decision starts with attempt number 1. Submit `sequence: 1` for the first report and increment the sequence by one per accepted report. Include the current `attempt` on every report. A newly offered route advances the attempt number. Send `kind: "started"` after a launch is confirmed. A repeated report returns its recorded response with `duplicate: true`. Relay rejects reports for an earlier attempt or out-of-order sequence.
 
-Retry and catalog refresh reports carry the original routing `request` and take `--policy PATH --catalog PATH`. Use `dispatch_rejected` with `cause: "model_unavailable"` or `cause: "provider_unavailable"`. Confirmed provider unavailability needs an expiry in `until` as Unix milliseconds. For a started run with quota exhaustion or provider unavailability, report `unavailable` with `cause`, `stopped: true`, and `until`. Use `catalog_refreshed` after refreshing the catalog. A refresh consumes no attempt. Fallback and escalation recommendations still return `manual` with `dry_run` in this iteration.
+Retry and catalog refresh reports carry the original routing `request` and take `--policy PATH --catalog PATH`. Use `dispatch_rejected` with `cause: "model_unavailable"` or `cause: "provider_unavailable"`. Confirmed provider unavailability needs an expiry in `until` as Unix milliseconds. For a started run with quota exhaustion or provider unavailability, report `unavailable` with `cause`, `stopped: true`, and `until`. Use `catalog_refreshed` after refreshing the catalog. A refresh consumes no attempt. A fallback or escalation checks the allowlist, billing, catalog, and provider disables again and returns `delegate` with the dispatch of the new attempt. If the launch is no longer allowed, it returns `manual` with the reason and a dispatch preview, closes the decision, and frees the slot, because the earlier task has already stopped. An expired attestation never interrupts a task that is running.
 
 ### Reporting T3 results
 

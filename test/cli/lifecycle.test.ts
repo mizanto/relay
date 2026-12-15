@@ -22,6 +22,13 @@ function fixture(t: TestContext, access = "write") {
   const directory = join(temp, "state");
   const policy = join(temp, "policy.toml");
   writeFileSync(policy, readFileSync(new URL("../../config/policy.toml", import.meta.url)));
+  const today = new Date().toISOString().slice(0, 10);
+  // Test values: the project is allowed, and both instances are attested for subscription use.
+  const hosts = (openai: string, anthropic: string) => writeFileSync(join(temp, "hosts.toml"),
+    `allowed_projects = ["${project}"]\n`
+    + [[openai, "openai"], [anthropic, "anthropic"]].map(([name, provider]) =>
+      `[t3.instances.${name}]\nprovider = "${provider}"\nsign_in = "subscription"\nbilling = "included_only"\nverified_on = ${today}\n`).join(""));
+  hosts("sample-openai", "sample-anthropic");
   const catalog = join(temp, "catalog.json");
   const snapshot = JSON.parse(readFileSync(new URL("../fixtures/catalog.json", import.meta.url), "utf8"));
   snapshot.providers[0].account = "CREDENTIAL_MARKER";
@@ -45,7 +52,7 @@ function fixture(t: TestContext, access = "write") {
     const db = new DatabaseSync(path, { readOnly: true });
     try { return db.prepare(query).get(); } finally { db.close(); }
   };
-  return { id, request, project, report, cli, sql, path, policy, catalog, directory };
+  return { id, request, project, report, cli, sql, path, policy, catalog, directory, hosts, temp };
 }
 
 test("reports are ordered, idempotent and keep slots across fallback and escalation", (t) => {
@@ -59,11 +66,11 @@ test("reports are ordered, idempotent and keep slots across fallback and escalat
   assert.equal(f.report(3, 1, "in_progress").action, "wait");
   assert.equal(f.report(4, 1, "approval_required").action, "wait");
   const escalation = f.report(5, 1, "quality_failure", { request: f.request });
-  assert.equal(escalation.action, "manual");
+  assert.equal(escalation.action, "delegate");
   assert.equal(escalation.route.source, "escalation");
   assert.equal(f.sql("SELECT kind FROM reports WHERE sequence = 5")?.kind, "quality_failure");
-  assert.ok(escalation.reasons.includes("dry_run"));
-  assert.equal(escalation.dispatchPreview, true);
+  assert.ok(!escalation.reasons.includes("dry_run"));
+  assert.equal(escalation.dispatchPreview, undefined);
   assert.equal(escalation.dispatch.clientRequestId, `relay:${f.id}:2`);
   assert.equal(escalation.dispatch.isolation, "shared");
   assert.equal(escalation.dispatch.target.providerInstanceId, escalation.route.instance);
@@ -84,7 +91,7 @@ test("confirmed failures disable providers, while refresh and rejections spend n
   assert.equal(rejected.action, "refresh_catalog");
   assert.equal(f.sql("SELECT count(*) AS total FROM attempts WHERE kind = 'started'")?.total, 0);
   const fallback = f.report(2, 1, "catalog_refreshed", { request: f.request });
-  assert.equal(fallback.action, "manual");
+  assert.equal(fallback.action, "delegate");
   assert.equal(fallback.route.source, "fallback");
   assert.equal(f.cli(["status"]).slots.length, 1);
   assert.equal(f.report(3, 2, "started").action, "wait");
@@ -94,7 +101,11 @@ test("confirmed failures disable providers, while refresh and rejections spend n
   assert.equal(f.sql("SELECT count(*) AS total FROM attempts WHERE kind = 'rejected'")?.total, 1);
   assert.equal(f.sql("SELECT count(*) AS total FROM attempts WHERE kind = 'started'")?.total, 1);
   assert.ok(f.cli(["status"]).disabledUntil.openai > Date.now());
-  const route = () => f.cli(["route", "--policy", f.policy, "--catalog", f.catalog], f.request);
+  const route = () => {
+    const decision = f.cli(["route", "--policy", f.policy, "--catalog", f.catalog], f.request);
+    assert.equal(f.cli(["release", decision.decisionId]).action, "released");
+    return decision;
+  };
   assert.equal(route().route.provider, "anthropic");
   assert.equal(f.cli(["provider", "enable", "openai", "--policy", f.policy]).action, "enabled");
   assert.equal(route().route.provider, "openai");
@@ -263,8 +274,9 @@ test("reports use the stored catalog unless --catalog replaces it", (t) => {
   const stored = (sequence: number, kind: string, fields: object = {}) =>
     f.cli(["report", f.id, "--policy", f.policy], { sequence, attempt: 1, kind, ...fields });
   assert.equal(f.cli(["catalog", "import", "--policy", f.policy, "--project", f.project], raw).action, "imported");
+  f.hosts("codex", "claude");
   const rejected = stored(1, "dispatch_rejected", { cause: "model_unavailable", request: f.request });
-  assert.equal(rejected.action, "manual");
+  assert.equal(rejected.action, "delegate");
   assert.equal(rejected.route.source, "fallback");
   assert.equal(rejected.route.instance, "claude");
 });
@@ -305,8 +317,9 @@ exec "$RELAY_TEST_GIT" "$@"
   try {
     for (let i = 0; i < 150 && !existsSync(marker) && slow.exitCode === null; i++) await delay(20);
     assert.ok(existsSync(marker), "report reached the fingerprint subprocess");
-    assert.equal(f.cli(["route", "--policy", f.policy, "--catalog", f.catalog], f.request).action, "manual");
-    assert.equal(f.cli(["status"]).slots.length, 1);
+    // A second shared reader coexists with the one that is being fingerprinted.
+    assert.equal(f.cli(["route", "--policy", f.policy, "--catalog", f.catalog], f.request).action, "delegate");
+    assert.equal(f.cli(["status"]).slots.length, 2);
     assert.equal(f.cli(["release", f.id]).action, "released");
   } finally {
     writeFileSync(resume, "");
@@ -323,8 +336,8 @@ test("the database and CLI streams omit task text, credentials, and project path
   const args = ["route", "--state-dir", f.directory, "--policy", f.policy, "--catalog", f.catalog];
   const rejected = spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", input: JSON.stringify({ ...options, ...markers }) });
   const decision = f.cli(["route", "--policy", f.policy, "--catalog", f.catalog], options);
-  assert.equal(decision.action, "manual");
-  assert.ok(decision.reasons.includes("dry_run"));
+  // The seeded shared writer holds the checkout, so a second writer is refused.
+  assert.deepEqual([decision.action, decision.reasons], ["stop", ["checkout_in_use"]]);
   const refused = f.report(1, 1, "started", markers);
   assert.equal(refused.reason, "report_invalid");
   f.report(1, 1, "started");

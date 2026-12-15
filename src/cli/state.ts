@@ -66,6 +66,9 @@ const schema = `
     host TEXT NOT NULL, project_id TEXT NOT NULL, signature TEXT NOT NULL, requested_at INTEGER NOT NULL,
     PRIMARY KEY (host, project_id)
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS epochs (
+    checkout_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS provider_disables (
     provider TEXT PRIMARY KEY, until INTEGER NOT NULL
   ) STRICT;
@@ -108,7 +111,7 @@ function containsPath(parent: string, child: string): boolean {
   return !isAbsolute(offset) && offset !== ".." && !offset.startsWith(`..${sep}`);
 }
 
-function needsFingerprint(checkout: Checkout, reservation?: Reservation): boolean {
+export function needsFingerprint(checkout: Checkout, reservation?: Reservation): boolean {
   return checkout.git && reservation?.access === "read" && reservation.isolation === "shared";
 }
 
@@ -147,6 +150,7 @@ export class State {
     if (decision.action === "delegate") {
       this.#db.prepare("INSERT INTO slots VALUES (?, ?, ?, ?, ?, ?)")
         .run(id, checkout.id, checkout.path, Number(writer), Number(!checkout.git), Number(shared));
+      if (writer) this.#bumpEpoch(checkout.id);
       if (request && decision.route) {
         this.#db.prepare("INSERT INTO lifecycles VALUES (?, ?)").run(id, JSON.stringify({
           phase: "offered", route: decision.route, attempt: 1, sequence: 0,
@@ -246,7 +250,23 @@ export class State {
   }
 
   #deleteSlot(id: string): boolean {
+    const row = this.#db.prepare("SELECT checkout_id, writer FROM slots WHERE decision_id = ?").get(id);
+    if (row?.writer === 1) this.#bumpEpoch(row.checkout_id as string);
     return this.#db.prepare("DELETE FROM slots WHERE decision_id = ?").run(id).changes !== 0;
+  }
+
+  /**
+   * Counts how often a shared writer took or released a checkout. A reader's isolation and fingerprint are
+   * prepared outside the transaction, and they are still valid only if this count is unchanged.
+   */
+  epoch(checkoutId: string): number {
+    const row = this.#db.prepare("SELECT epoch FROM epochs WHERE checkout_id = ?").get(checkoutId);
+    return (row?.epoch as number | undefined) ?? 0;
+  }
+
+  #bumpEpoch(checkoutId: string): void {
+    this.#db.prepare(`INSERT INTO epochs VALUES (?, 1)
+      ON CONFLICT(checkout_id) DO UPDATE SET epoch = epoch + 1`).run(checkoutId);
   }
 
   catalog(host: string, projectId: string): StoredCatalog | undefined {

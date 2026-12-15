@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { ClientVersions } from "../adapters/t3/catalog.ts";
@@ -67,6 +67,16 @@ export function runCheck(args: string[]): number {
       add("hosts", current > 0 ? "ok" : "warn",
         `${Object.keys(hosts.instances).length} instances, ${current} with a current attestation, `
           + `${hosts.allowedProjects.length} allowed projects`);
+      hosts.allowedProjects.forEach((entry, index) => {
+        let detail = "ok";
+        try {
+          const root = resolveCheckout(entry);
+          if (root.path !== realpathSync.native(entry)) detail = "not_a_checkout_root";
+        } catch {
+          detail = "unresolvable";
+        }
+        add(`allowed_project:${index + 1}`, detail === "ok" ? "ok" : "warn", `${entry} ${detail === "ok" ? "(checkout root)" : detail}`);
+      });
       for (const [name, status] of statuses) {
         add(`billing:${name}`, status.current ? "ok" : "warn", status.current ? "current" : status.reason);
       }

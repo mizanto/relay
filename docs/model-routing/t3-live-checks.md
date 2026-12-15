@@ -78,7 +78,7 @@ The script runs these steps.
 | Item | Expected | Where to look |
 |---|---|---|
 | Availability | All seven models appear with the efforts the policy needs (`low`, `medium`, `high`), and Sol and Astra are present even though T3's bundled manifest lists neither `gpt-6.2-sol` nor `gpt-6.1-terra` | The import summary, then T3's model picker |
-| Actions | Every decision is `manual` with `dry_run`, `billing_unconfirmed`, and no `delegate` | `action` and `reasons` |
+| Actions | Every decision is `manual` (`project_not_allowed` while the allowlist is empty) and never `delegate` | `action` and `reasons` |
 | Models and efforts | Luna Low, Sol Medium, Sonnet Medium (the independent review), Astra Medium, and Terra Medium for the five requests | `route.role`, `route.model`, `route.effort`, against [policy.md](policy.md) |
 | Instances | `dispatch.target.providerInstanceId` is the instance ID that T3 reports | `providerInstanceId` in `capabilities.json` |
 | Options | OpenAI routes carry `reasoningEffort` and `serviceTier: "default"`, Anthropic routes carry `effort` and `fastMode: false`. A model without a speed option carries only the effort | Option IDs and values in `capabilities.json` |
@@ -95,6 +95,6 @@ Fill this in after the live run. Don't include task text or account data.
 |---|---|
 | T3, Codex, and Claude Code versions | 0.1.16, 0.177.3, 2.1.332 |
 | Availability of the seven models and their efforts | All seven present with `low`, `medium`, and `high`. Coverage complete for both instances. Instances `codex` and `claudeAgent` |
-| Recommendations for the five requests | Luna Low, Sol Medium (shared), Sonnet Medium (independent review), Astra Medium, Terra Medium. All `manual` with `dry_run`. `unverified` lists `tools` or `inputs` as expected |
+| Recommendations for the five requests | Luna Low, Sol Medium (shared), Sonnet Medium (independent review), Astra Medium, Terra Medium. All `manual` with `project_not_allowed`. `unverified` lists `tools` or `inputs` as expected |
 | Schema differences from the pinned revision | None. Seven further drivers were excluded. Sonnet and Haiku have no speed option, so their dispatch has only the effort. The Anthropic instance ID is `claudeAgent` |
 | User decision on whether the recommendations are reasonable | Approved on 2026-12-15 |

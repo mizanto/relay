@@ -5,15 +5,15 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 import { nextAttempt } from "../core/attempts.ts";
 import { normalizeT3Report, observeModel, t3ReportSchema } from "../adapters/t3/outcome.ts";
-import { buildDispatch, type Dispatch } from "../adapters/t3/dispatch.ts";
-import { applyBillingGate, type HostConfig } from "../core/billing.ts";
+import type { Dispatch } from "../adapters/t3/dispatch.ts";
+import type { HostConfig } from "../core/billing.ts";
 import { inspectCandidates, type RouteContext } from "../core/route.ts";
 import { catalogObservedFor, requestSchema, type Decision, type ResolvedRoute } from "../core/types.ts";
-import { resolveCheckout } from "./checkout.ts";
+import { resolveCheckout, type Checkout } from "./checkout.ts";
 import { fingerprintCheckout } from "./git-fingerprint.ts";
 import { readHostConfig } from "./host-config.ts";
 import { readPolicy } from "./policy-file.ts";
-import { asDryRun } from "./route.ts";
+import { gateDelegation } from "./delegation.ts";
 import { defaultHost, explicitCatalog, storedCatalog } from "./catalog-source.ts";
 import { defaultStateDirectory, requestHash, withState, type Lifecycle, type State } from "./state.ts";
 import { commandFailure, decisionId, printResult, stateDirectoryOption } from "./status.ts";
@@ -39,7 +39,7 @@ type Result = {
   action: string; reason: string; attempt?: number; route?: ResolvedRoute; reasons?: string[];
   dispatch?: Dispatch; dispatchPreview?: true; observedModel?: string;
 };
-type Context = Omit<RouteContext, "availability"> & { hosts: HostConfig };
+type Context = Omit<RouteContext, "availability"> & { hosts: HostConfig; checkout: Checkout };
 
 const stop = (reason: string): Result => ({ action: "stop", reason });
 
@@ -73,18 +73,28 @@ function checkoutCheck(lifecycle: Lifecycle, path: string): string | undefined {
   return undefined;
 }
 
+/**
+ * A fallback or escalation is a new launch, so it passes the same gate as a route: the allowlist, billing, the
+ * catalog and provider disables (the caller checked the last two). If it no longer passes, the earlier task has
+ * already stopped, so the decision closes and its slot is freed. Expiry never interrupts a task that is running.
+ */
 function offer(lifecycle: Lifecycle, route: ResolvedRoute, reason: string, context: Context,
   launch: { id: string; isolation: "shared" | "worktree" }): Result {
+  const attempt = lifecycle.attempt + 1;
+  const decision: Decision = { action: "delegate", route, reasons: [reason], excluded: [] };
+  const gated = gateDelegation({ decision, hosts: context.hosts, checkout: context.checkout, request: context.request,
+    catalog: context.catalog, decisionId: launch.id, attempt, isolation: launch.isolation, now: context.now });
+  if (gated.decision.action !== "delegate") {
+    lifecycle.phase = "closed";
+    lifecycle.pending = undefined;
+    return { action: "manual", reason: gated.decision.reasons.at(-1) ?? reason, reasons: gated.decision.reasons,
+      attempt: lifecycle.attempt, route, ...(gated.dispatch ? { dispatch: gated.dispatch, dispatchPreview: true as const } : {}) };
+  }
   lifecycle.phase = "offered";
   lifecycle.route = route;
   lifecycle.pending = undefined;
-  lifecycle.attempt++;
-  const decision: Decision = { action: "delegate", route, reasons: [reason], excluded: [] };
-  const display = asDryRun(applyBillingGate(decision, context.hosts, context.now));
-  const dispatch = buildDispatch({ route, request: context.request, catalog: context.catalog,
-    decisionId: launch.id, attempt: lifecycle.attempt, isolation: launch.isolation });
-  return { action: display.action, reason, reasons: display.reasons, attempt: lifecycle.attempt, route,
-    ...(dispatch ? { dispatch, dispatchPreview: true as const } : {}) };
+  lifecycle.attempt = attempt;
+  return { action: "delegate", reason, reasons: gated.decision.reasons, attempt, route, dispatch: gated.dispatch };
 }
 
 // Each transition of each attempt may refresh the catalog once. A second need ends the decision.
@@ -191,7 +201,7 @@ function reportSnapshot(state: State, id: string, report: Report, digest: string
 type Extra = { executed?: string | null; reason?: string };
 
 function processReport(directory: string, id: string, report: Report,
-  loadContext: (request: Context["request"], checkoutId: string) => Omit<Context, "now">, extra: Extra = {}) {
+  loadContext: (request: Context["request"], checkout: Checkout, state?: State) => Omit<Context, "now">, extra: Extra = {}) {
   const digest = createHash("sha256")
     .update(JSON.stringify(extra.executed === undefined && !extra.reason ? report : { report, extra })).digest("hex");
   const snapshot = withState(directory, (state) => reportSnapshot(state, id, report, digest));
@@ -204,7 +214,7 @@ function processReport(directory: string, id: string, report: Report,
       if (checkout.id !== snapshot.slot.checkoutId || requestHash(report.request, checkout.id) !== snapshot.lifecycle.requestHash) {
         return stop("report_context_mismatch");
       }
-      context = loadContext(report.request, checkout.id);
+      context = loadContext(report.request, checkout);
       if (context.policy.version !== snapshot.lifecycle.policyVersion) return stop("report_policy_changed");
     } catch {
       return stop("report_context_invalid");
@@ -224,6 +234,17 @@ function processReport(directory: string, id: string, report: Report,
         || slot.path !== snapshot.slot.path) return stop("report_out_of_order");
     const now = Date.now();
     if ("until" in report && report.until <= now) return stop("invalid_disable_expiry");
+    if (context && "request" in report) {
+      // Reread what a new launch depends on, because it may have changed since the first read.
+      try {
+        const checkout = resolveCheckout(report.request.project);
+        if (checkout.id !== slot.checkoutId) return stop("report_context_mismatch");
+        context = loadContext(report.request, checkout, state);
+        if (context.policy.version !== lifecycle.policyVersion) return stop("report_policy_changed");
+      } catch {
+        return stop("report_context_invalid");
+      }
+    }
     if (report.kind === "catalog_refreshed" && lifecycle.pending === "invalid_request"
         && lifecycle.optionsRejectedAt !== undefined
         && (context?.catalog ? catalogObservedFor(context.catalog, lifecycle.route.model) : 0) <= lifecycle.optionsRejectedAt) {
@@ -277,11 +298,12 @@ export function runReport(args: string[]): number {
     }
     const { policy, catalog } = values;
     const directory = values["state-dir"] ?? defaultStateDirectory();
-    return printResult(processReport(directory, id, report.data, (request, checkoutId) => {
+    return printResult(processReport(directory, id, report.data, (request, checkout, held) => {
       if (!policy) throw new Error("Missing routing context");
+      const scope = { host: values.host ?? defaultHost, projectId: checkout.id };
       const source = catalog ? explicitCatalog(catalog)
-        : withState(directory, (state) => storedCatalog(state, { host: values.host ?? defaultHost, projectId: checkoutId }));
-      return { request, policy: readPolicy(policy), catalog: source.catalog,
+        : held ? storedCatalog(held, scope) : withState(directory, (state) => storedCatalog(state, scope));
+      return { request, policy: readPolicy(policy), catalog: source.catalog, checkout,
         hosts: readHostConfig(join(dirname(policy), "hosts.toml")) };
     }, extra));
   } catch (error) {

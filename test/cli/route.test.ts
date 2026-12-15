@@ -28,13 +28,13 @@ function run(input: string, paths = { policy, catalog: catalogPath }) {
   return result;
 }
 
-test("a would-be delegation recommends a route without dispatch arguments", () => {
+test("a project outside the allowlist gets a manual recommendation with a dispatch preview", () => {
   const result = run(JSON.stringify({ ...request, independentFrom: "openai" }));
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, "");
   const decision = JSON.parse(result.stdout);
   assert.equal(decision.action, "manual");
-  assert.deepEqual(decision.reasons, ["independence_required", "billing_unconfirmed", "dry_run"]);
+  assert.deepEqual(decision.reasons, ["independence_required", "project_not_allowed"]);
   assert.deepEqual(decision.excluded, [{ role: "sol", reason: "same_provider_as_author" }]);
   assert.equal(decision.route.role, "sonnet");
   assert.equal(decision.route.source, "fallback");
@@ -47,7 +47,7 @@ test("a would-be delegation recommends a route without dispatch arguments", () =
   });
 });
 
-test("isolation follows the checkout and the request, and delegation is never returned", () => {
+test("isolation follows the checkout and the request, and nothing is delegated without an allowlist", () => {
   const repo = join(cwd, "isolation-repo");
   mkdirSync(repo);
   execFileSync("git", ["-C", repo, "init", "-q"]);
@@ -56,7 +56,7 @@ test("isolation follows the checkout and the request, and delegation is never re
     assert.equal(result.status, 0, result.stderr);
     const decision = JSON.parse(result.stdout);
     assert.notEqual(decision.action, "delegate");
-    assert.ok(decision.reasons.includes("dry_run"));
+    assert.ok(decision.reasons.includes("project_not_allowed"));
     return decision.dispatch.isolation;
   };
   assert.equal(dispatch({}), "worktree");
@@ -119,7 +119,7 @@ test("a malformed catalog fails without contaminating stdout", () => {
   assert.equal(result.stdout, "");
 });
 
-test("dry runs preserve unverified catalog capabilities in JSON", () => {
+test("recommendations preserve unverified catalog capabilities in JSON", () => {
   const incomplete = join(cwd, "incomplete-catalog.json");
   const snapshot = structuredClone(fixture);
   const primary = snapshot.providers[0].models.find(({ model }: { model: string }) => model === "gpt-6.3-astra");
@@ -134,5 +134,5 @@ test("dry runs preserve unverified catalog capabilities in JSON", () => {
   assert.equal(decision.action, "manual");
   assert.equal(decision.route.role, "astra");
   assert.deepEqual(decision.route.unverified, ["tools", "inputs"]);
-  assert.ok(decision.reasons.includes("dry_run"));
+  assert.ok(decision.reasons.includes("project_not_allowed"));
 });

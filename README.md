@@ -4,7 +4,7 @@ Relay is a subscription-aware model router for coding agents. Its routing policy
 
 ## Project status
 
-Relay can recommend a route from a local policy and model catalog. The first integration targets T3 Code, with a shared policy designed to support Codex and Claude Code adapters later. [Run the local dry run](docs/model-routing/t3-router.md#running-the-local-dry-run).
+Relay can recommend a route from a local policy and model catalog. The first integration targets T3 Code, with a shared policy designed to support Codex and Claude Code adapters later. [Run the local router](docs/model-routing/t3-router.md#running-the-local-router).
 
 ## Documentation
 

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { parse, TomlDate } from "smol-toml";
 import { z } from "zod";
 import type { HostConfig } from "../core/billing.ts";
@@ -13,7 +14,7 @@ const instance = z.strictObject({
 
 const schema = z.strictObject({
   attestation_days: z.int().positive().default(30),
-  allowed_projects: z.array(z.string().min(1)).default([]),
+  allowed_projects: z.array(z.string().refine((path) => isAbsolute(path), "must be an absolute path")).default([]),
   t3: z.strictObject({ instances: z.record(z.string().min(1), instance) }).optional(),
 });
 

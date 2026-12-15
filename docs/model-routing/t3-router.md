@@ -203,6 +203,32 @@ The agent reports each transition with `relay report <decisionId>` and a JSON ob
 
 Retry and catalog refresh reports carry the original routing `request` and take `--policy PATH --catalog PATH`. Use `dispatch_rejected` with `cause: "model_unavailable"` or `cause: "provider_unavailable"`. Confirmed provider unavailability needs an expiry in `until` as Unix milliseconds. For a started run with quota exhaustion or provider unavailability, report `unavailable` with `cause`, `stopped: true`, and `until`. Use `catalog_refreshed` after refreshing the catalog. A refresh consumes no attempt. Fallback and escalation recommendations still return `manual` with `dry_run` in this iteration.
 
+### Reporting T3 results
+
+Instead of translating T3 output itself, the agent can pass the relevant fields of a T3 status or failure. The adapter normalizes them and drops everything else, including summaries and error messages.
+
+```json
+{ "sequence": 3, "attempt": 1, "kind": "t3_result", "result": { "status": "completed", "executedModel": "gpt-6.2-sol" }, "check": "passed" }
+{ "sequence": 1, "attempt": 1, "kind": "t3_failure", "failure": { "code": "model_unavailable" }, "request": { } }
+```
+
+| T3 input | Outcome |
+|---|---|
+| `queued`, `starting`, `running`, `cancel_requested` | `in_progress` |
+| `waiting` | `approval_required` |
+| `completed` with no `check` | `check_required`. The decision stays open, because completion isn't a pass |
+| `completed` with `check: "passed"` or `"failed"` | `passed` or `quality_failure` (the latter needs `request`) |
+| `failed` with `cause`, `stopped: true`, `until`, and `request` | `unavailable`. The parent confirmed the cause and stopped the task |
+| `failed` without a confirmed cause, or `interrupted` | `unknown`. The slot stays held |
+| `cancelled` | `cancelled` |
+| An unknown status or failure code | `unknown` with `unknown_status` or `unknown_failure` |
+| `model_unavailable`, `provider_unavailable` | `dispatch_rejected`. A model rejection excludes the model at every effort, and a provider rejection excludes the provider, for the rest of the decision. A provider rejection needs `until` |
+| `invalid_request` | `invalid_request` |
+| `capability_denied`, `runtime_mode_escalation_denied`, `interaction_mode_escalation_denied`, `thread_credential_required` | `permission_denied` |
+| `parent_not_active`, `task_not_found`, `task_not_cancellable`, `thread_not_found`, `run_not_found`, `thread_not_sendable`, `thread_not_interruptible`, `orchestration_error`, `target_required` | `unknown` |
+
+A `t3_result` response includes `observedModel`: `confirmed` when `executedModel` equals the requested model, `mismatched` when it differs, and `unobserved` when it is null, absent, or blank. A mismatch on a completed task keeps the result, closes the decision, and stops further automation. Missing `request` or `until` returns `stop` with `request_required` or `expiry_required` and changes nothing. T3 types and statuses stay in `src/adapters/t3`, and `src/core` never sees them.
+
 | Event | Response |
 |---|---|
 | T3 returns `model_unavailable` or `provider_unavailable` | Record a rejected dispatch. Continue through fallback after a rejected primary or fallback, or through escalation after a rejected escalation |

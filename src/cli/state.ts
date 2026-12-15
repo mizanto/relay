@@ -3,6 +3,7 @@ import { accessSync, constants, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { RejectedRoute } from "../core/attempts.ts";
 import { catalogSchema, type Catalog, type Decision, type Request, type ResolvedRoute } from "../core/types.ts";
 import type { ClientVersions } from "../adapters/t3/catalog.ts";
 import type { Checkout } from "./checkout.ts";
@@ -79,6 +80,7 @@ export type Lifecycle = {
   policyVersion?: string;
   fingerprint?: GitFingerprint;
   pending?: "invalid_request" | "dispatch_rejected" | "unavailable" | "quality_failure";
+  observedModel?: "confirmed" | "mismatched" | "unobserved";
   optionsRejectedAt?: number;
   refreshRequested?: string;
   refreshed?: string;
@@ -180,13 +182,15 @@ export class State {
     return count >= Math.min(maxChildren, 2) ? "child_limit" : undefined;
   }
 
-  recordAttempt(id: string, sequence: number, kind: "started" | "rejected", route: ResolvedRoute): void {
-    this.#db.prepare("INSERT INTO attempts VALUES (?, ?, ?, ?)").run(id, sequence, kind, JSON.stringify(route));
+  recordAttempt(id: string, sequence: number, kind: "started" | "rejected", route: ResolvedRoute,
+    cause?: RejectedRoute["cause"]): void {
+    this.#db.prepare("INSERT INTO attempts VALUES (?, ?, ?, ?)")
+      .run(id, sequence, kind, JSON.stringify(cause ? { ...route, cause } : route));
   }
 
-  attempts(id: string, kind: "started" | "rejected"): ResolvedRoute[] {
+  attempts(id: string, kind: "started" | "rejected"): RejectedRoute[] {
     return this.#db.prepare("SELECT route FROM attempts WHERE decision_id = ? AND kind = ? ORDER BY sequence")
-      .all(id, kind).map(({ route }) => JSON.parse(route as string) as ResolvedRoute);
+      .all(id, kind).map(({ route }) => JSON.parse(route as string) as RejectedRoute);
   }
 
   lifecycle(id: string): Lifecycle | undefined {

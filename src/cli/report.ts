@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { nextAttempt } from "../core/attempts.ts";
+import { normalizeT3Report, observeModel, t3ReportSchema } from "../adapters/t3/outcome.ts";
 import { buildDispatch, type Dispatch } from "../adapters/t3/dispatch.ts";
 import { applyBillingGate, type HostConfig } from "../core/billing.ts";
 import { inspectCandidates, type RouteContext } from "../core/route.ts";
@@ -25,7 +26,7 @@ const retry = { ...base, request: requestSchema };
 const expiry = z.int().positive();
 const reportSchema = z.union([
   z.strictObject({ ...base, kind: z.enum(["started", "in_progress", "approval_required", "wait_timeout",
-    "passed", "cancelled", "unknown", "model_mismatch", "permission_denied", "invalid_request"]) }),
+    "passed", "cancelled", "unknown", "model_mismatch", "permission_denied", "invalid_request", "check_required"]) }),
   z.strictObject({ ...retry, kind: z.enum(["quality_failure", "catalog_refreshed"]) }),
   z.strictObject({ ...retry, kind: z.literal("dispatch_rejected"), cause: z.literal("model_unavailable") }),
   z.strictObject({ ...retry, kind: z.literal("dispatch_rejected"), cause: z.literal("provider_unavailable"), until: expiry }),
@@ -45,7 +46,7 @@ const stop = (reason: string): Result => ({ action: "stop", reason });
 function ordered(lifecycle: Lifecycle, kind: Report["kind"]): boolean {
   switch (lifecycle.phase) {
     case "offered":
-      return ["started", "dispatch_rejected", "invalid_request", "permission_denied", "cancelled"].includes(kind);
+      return ["started", "dispatch_rejected", "invalid_request", "permission_denied", "cancelled", "unknown"].includes(kind);
     case "running":
       return !["started", "dispatch_rejected", "invalid_request", "catalog_refreshed"].includes(kind);
     case "refresh":
@@ -127,7 +128,7 @@ function transition(state: State, id: string, lifecycle: Lifecycle, report: Repo
     lifecycle.phase = "running";
     return { action: "wait", reason: kind, attempt: lifecycle.attempt };
   }
-  if (kind === "in_progress" || kind === "wait_timeout" || kind === "approval_required") {
+  if (kind === "in_progress" || kind === "wait_timeout" || kind === "approval_required" || kind === "check_required") {
     return { action: "wait", reason: kind, attempt: lifecycle.attempt };
   }
   if (kind === "unknown" || (kind === "permission_denied" && lifecycle.phase !== "offered")) {
@@ -143,7 +144,9 @@ function transition(state: State, id: string, lifecycle: Lifecycle, report: Repo
     lifecycle.optionsRejectedAt = Date.now();
     return refresh(lifecycle, kind, kind);
   }
-  if (kind === "dispatch_rejected") state.recordAttempt(id, report.sequence, "rejected", lifecycle.route);
+  if (report.kind === "dispatch_rejected") {
+    state.recordAttempt(id, report.sequence, "rejected", lifecycle.route, report.cause);
+  }
   if ("until" in report) state.disableProvider(lifecycle.route.provider, report.until, "automatic");
 
   if (checkoutIssue) {
@@ -180,9 +183,12 @@ function reportSnapshot(state: State, id: string, report: Report, digest: string
   return { lifecycle, slot };
 }
 
+type Extra = { executed?: string | null; reason?: string };
+
 function processReport(directory: string, id: string, report: Report,
-  loadContext: (request: Context["request"], checkoutId: string) => Omit<Context, "now">) {
-  const digest = createHash("sha256").update(JSON.stringify(report)).digest("hex");
+  loadContext: (request: Context["request"], checkoutId: string) => Omit<Context, "now">, extra: Extra = {}) {
+  const digest = createHash("sha256")
+    .update(JSON.stringify(extra.executed === undefined && !extra.reason ? report : { report, extra })).digest("hex");
   const snapshot = withState(directory, (state) => reportSnapshot(state, id, report, digest));
   if (!("lifecycle" in snapshot)) return snapshot;
 
@@ -221,7 +227,16 @@ function processReport(directory: string, id: string, report: Report,
       state.saveReport(id, { ...lifecycle, sequence: report.sequence }, report.kind, digest, result);
       return result;
     }
-    const result = transition(state, id, lifecycle, report, checkoutIssue, context && { ...context, now });
+    // `completed` with another model than requested keeps the result but stops further automation.
+    const observed = extra.executed === undefined ? undefined : observeModel(lifecycle.route.model, extra.executed);
+    const effective: Report = observed === "mismatched" && ["passed", "quality_failure", "check_required"].includes(report.kind)
+      ? { sequence: report.sequence, attempt: report.attempt, kind: "model_mismatch" } : report;
+    let result = transition(state, id, lifecycle, effective, checkoutIssue, context && { ...context, now });
+    if (observed) {
+      lifecycle.observedModel = observed;
+      result = { ...result, observedModel: observed };
+    }
+    if (extra.reason && result.action === "stop") result = { ...result, reason: extra.reason };
     state.saveReport(id, { ...lifecycle, sequence: report.sequence }, report.kind, digest, result);
     return result;
   });
@@ -237,13 +252,24 @@ export function runReport(args: string[]): number {
     if (!id || positionals.length !== 1 || !decisionId.safeParse(id).success) {
       return printResult(stop("invalid_arguments"));
     }
-    let report;
+    let input: unknown;
     try {
-      report = reportSchema.safeParse(JSON.parse(readFileSync(0, "utf8")));
+      input = JSON.parse(readFileSync(0, "utf8"));
     } catch {
       return printResult(stop("report_invalid"));
     }
-    if (!report.success) return printResult(stop("report_invalid"));
+    let report = reportSchema.safeParse(input);
+    let extra: Extra = {};
+    if (!report.success) {
+      // T3 results and failures are translated before the lifecycle sees them.
+      const t3 = t3ReportSchema.safeParse(input);
+      if (!t3.success) return printResult(stop("report_invalid"));
+      const normalized = normalizeT3Report(t3.data);
+      if ("stop" in normalized) return printResult(stop(normalized.stop));
+      report = reportSchema.safeParse(normalized.report);
+      if (!report.success) return printResult(stop("report_invalid"));
+      extra = { executed: normalized.executed, reason: normalized.reason };
+    }
     const { policy, catalog } = values;
     const directory = values["state-dir"] ?? defaultStateDirectory();
     return printResult(processReport(directory, id, report.data, (request, checkoutId) => {
@@ -252,7 +278,7 @@ export function runReport(args: string[]): number {
         : withState(directory, (state) => storedCatalog(state, { host: values.host ?? defaultHost, projectId: checkoutId }));
       return { request, policy: readPolicy(policy), catalog: source.catalog,
         hosts: readHostConfig(join(dirname(policy), "hosts.toml")) };
-    }));
+    }, extra));
   } catch (error) {
     return commandFailure(error, "invalid_arguments");
   }

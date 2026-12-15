@@ -298,3 +298,111 @@ test("the database and CLI streams omit task text, credentials, and project path
   const decisionLog = f.sql("SELECT group_concat(decision || project_id) AS data FROM decisions")?.data as string;
   assert.ok(!decisionLog.includes(f.project));
 });
+
+const t3 = (name: string) => (JSON.parse(readFileSync(new URL("../fixtures/t3/results.json", import.meta.url), "utf8")) as
+  Array<{ name: string; result: object }>).find((entry) => entry.name === name)!.result;
+
+test("T3 results are normalized, and completion needs the parent's check", (t) => {
+  const f = fixture(t);
+  f.report(1, 1, "started");
+  const completed = { result: t3("completed") };
+  const pending = f.report(2, 1, "t3_result", completed);
+  assert.deepEqual(pending, { action: "wait", reason: "check_required", attempt: 1, observedModel: "confirmed" });
+  assert.equal(f.cli(["status"]).slots.length, 1);
+  assert.equal(f.report(3, 1, "t3_result", { result: t3("running") }).action, "wait");
+  assert.equal(f.report(4, 1, "t3_result", { result: t3("waiting") }).reason, "approval_required");
+  assert.deepEqual(f.report(5, 1, "t3_result", { ...completed, check: "passed" }),
+    { action: "close", reason: "passed", observedModel: "confirmed" });
+  assert.equal(f.cli(["status"]).slots.length, 0);
+});
+
+test("the observed model is confirmed, mismatched, or unobserved without guessing", (t) => {
+  const cases: Array<[string, string, string]> = [
+    ["completed", "wait", "confirmed"],
+    ["completed_executed_model_null", "wait", "unobserved"],
+    ["completed_executed_model_omitted", "wait", "unobserved"],
+    ["completed_executed_model_blank", "wait", "unobserved"],
+    ["completed_executed_model_differs", "stop", "mismatched"],
+  ];
+  for (const [name, action, observed] of cases) {
+    const f = fixture(t);
+    f.report(1, 1, "started");
+    const result = f.report(2, 1, "t3_result", { result: t3(name) });
+    assert.equal(result.action, action, name);
+    assert.equal(result.observedModel, observed, name);
+    if (observed === "mismatched") {
+      assert.equal(result.reason, "model_mismatch");
+      assert.equal(f.report(3, 1, "t3_result", { result: t3("completed"), check: "passed" }).reason, "report_out_of_order");
+    }
+  }
+});
+
+test("a failed task without a confirmed cause is held, and one with a cause falls back", (t) => {
+  const unknown = fixture(t);
+  unknown.report(1, 1, "started");
+  assert.deepEqual(unknown.report(2, 1, "t3_result", { result: t3("failed") }),
+    { action: "stop", reason: "unknown", observedModel: "confirmed" });
+  assert.equal(unknown.cli(["status"]).slots.length, 1);
+  assert.equal(unknown.cli(["status"]).disabledUntil.openai, undefined);
+
+  const confirmed = fixture(t);
+  confirmed.report(1, 1, "started");
+  const fallback = confirmed.report(2, 1, "t3_result", { result: t3("failed"), cause: "quota_exhausted", stopped: true,
+    until: Date.now() + 60_000, request: confirmed.request });
+  assert.equal(fallback.route.source, "fallback");
+  assert.ok(confirmed.cli(["status"]).disabledUntil.openai > Date.now());
+});
+
+test("an unknown T3 status holds the slot and stops", (t) => {
+  const f = fixture(t);
+  f.report(1, 1, "started");
+  assert.deepEqual(f.report(2, 1, "t3_result", { result: { status: "teleporting" } }),
+    { action: "stop", reason: "unknown_status", observedModel: "unobserved" });
+  assert.equal(f.cli(["status"]).slots[0].phase, "held");
+});
+
+test("T3 failures translate to rejections, permission stops, and holds", (t) => {
+  const f = fixture(t);
+  assert.equal(f.report(1, 1, "t3_failure", { failure: { code: "provider_unavailable" }, request: f.request }).reason,
+    "expiry_required");
+  assert.equal(f.report(1, 1, "t3_failure", { failure: { code: "model_unavailable" } }).reason, "request_required");
+  const fallback = f.report(1, 1, "t3_failure", { failure: { code: "model_unavailable" }, request: f.request });
+  assert.equal(fallback.route.source, "fallback");
+  assert.equal(f.sql("SELECT route FROM attempts WHERE kind = 'rejected'")?.route
+    && JSON.parse(f.sql("SELECT route FROM attempts WHERE kind = 'rejected'")!.route as string).cause, "model_unavailable");
+
+  const denied = fixture(t);
+  assert.equal(denied.report(1, 1, "t3_failure", { failure: { code: "capability_denied" } }).reason, "permission_denied");
+  const held = fixture(t);
+  assert.equal(held.report(1, 1, "t3_failure", { failure: { code: "orchestration_error" } }).reason, "unknown");
+  assert.equal(held.cli(["status"]).slots.length, 1);
+});
+
+test("when Sol is rejected as unavailable and the fallback fails its check, Relay doesn't propose Sol High", (t) => {
+  const f = fixture(t);
+  const fallback = f.report(1, 1, "t3_failure", { failure: { code: "model_unavailable" }, request: f.request });
+  assert.equal(fallback.route.model, "claude-sonnet-5-5");
+  assert.equal(f.report(2, 2, "started").action, "wait");
+  const result = f.report(3, 2, "t3_result", { result: { ...t3("completed"), executedModel: "claude-sonnet-5-5" },
+    check: "failed", request: f.request });
+  assert.equal(result.action, "stop");
+  assert.equal(result.reason, "no_eligible_escalation");
+  assert.equal(f.cli(["status"]).slots.length, 0);
+});
+
+test("task text, replies, and error messages from T3 never reach the database or the output", (t) => {
+  const f = fixture(t);
+  const outputs: unknown[] = [];
+  const marked = (name: string) => ({ ...(t3(name) as object), summary: "SYNTHETIC_SUMMARY_MARKER",
+    latestTerminalSummary: "SYNTHETIC_SUMMARY_MARKER", task: "TASK_TEXT_MARKER", title: "TITLE_MARKER" });
+  outputs.push(f.report(1, 1, "started"));
+  outputs.push(f.report(2, 1, "t3_result", { result: marked("running") }));
+  outputs.push(f.report(3, 1, "t3_result", { result: marked("completed") }));
+  outputs.push(f.report(4, 1, "t3_result", { result: marked("failed"), cause: "provider_unavailable", stopped: true,
+    until: Date.now() + 60_000, request: f.request }));
+  outputs.push(f.report(5, 2, "t3_failure", { failure: { code: "orchestration_error", message: "SYNTHETIC_FAILURE_MESSAGE_MARKER" } }));
+  outputs.push(f.cli(["status"]));
+  const text = JSON.stringify(outputs) + readFileSync(f.path).toString("latin1");
+  assert.doesNotMatch(text, /MARKER/);
+  assert.ok(outputs.length > 5);
+});

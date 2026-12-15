@@ -1,0 +1,32 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { realpathSync, statSync } from "node:fs";
+
+export type Checkout = { id: string; path: string; git: boolean };
+
+export function gitEnvironment(): NodeJS.ProcessEnv {
+  const env = { ...process.env, LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("GIT_") && key !== "GIT_OPTIONAL_LOCKS") delete (env as NodeJS.ProcessEnv)[key];
+  }
+  return env;
+}
+
+export function projectId(path: string): string {
+  return createHash("sha256").update(path).digest("hex");
+}
+
+export function resolveCheckout(project: string): Checkout {
+  let path = realpathSync(project);
+  if (!statSync(path).isDirectory()) throw new Error("Project must be a directory");
+  const result = spawnSync("git", ["-C", path, "rev-parse", "--show-toplevel"], {
+    encoding: "utf8", env: gitEnvironment(), timeout: 5000,
+  });
+  const git = result.status === 0;
+  if (git) {
+    path = realpathSync(result.stdout.replace(/\n$/, ""));
+  } else if (result.error || !result.stderr?.startsWith("fatal: not a git repository")) {
+    throw new Error("Cannot determine Git checkout");
+  }
+  return { path, id: projectId(path), git };
+}

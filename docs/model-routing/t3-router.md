@@ -203,7 +203,7 @@ A task gets at most three started attempts, including one fallback and one escal
 
 ## Checkout safety
 
-- **Slots.** Relay allows two concurrent children per user and one writer per checkout. Slots are reserved atomically when Relay returns `delegate`.
+- **Slots.** Relay allows two concurrent children per user and one writer per checkout. Slots are reserved atomically when Relay returns `delegate`. Relay uses the real Git worktree root as the checkout identity. Nested directories and symlinks resolve to the same checkout, while linked worktrees have separate identities. Dry-run decisions are recorded without reserving a slot.
 - **Stale slots.** A writer slot never expires automatically. `relay status` shows it, and `relay release` clears it after the task is confirmed stopped.
 - **Writers.** Use `shared` isolation unless the request asks for `worktree`. A shared writer holds its checkout slot, and the parent waits until the child finishes before editing. A worktree writer counts only toward the two-child limit.
 - **Reviewers.** Use `worktree` in a clean Git checkout. Otherwise use `shared`, and compare Git fingerprints before and after. A changed fingerprint invalidates the read-only claim and is shown to the user. Relay never reverts the changes.
@@ -268,7 +268,7 @@ billing = "included_only"
 verified_on = 2026-12-15
 ```
 
-State lives in one SQLite database in `~/.local/state/model-routing/`, accessed through the built-in Node SQLite module. Transactions handle concurrent commands and crash recovery. The database contains catalogs, slots, manual disables, quota snapshots, and a decision log. The log stores IDs, category, versions, route, reasons, timing, and check results. It excludes prompts, code, summaries, and credentials. A project path is stored as a hash in the log. Slot records keep the real path so the user can resolve conflicts.
+State lives in `relay.sqlite` under `~/.local/state/model-routing/`, accessed through the built-in Node SQLite module. Use `--state-dir PATH` to select an isolated directory. Relay returns `stop` if state is unwritable, corrupt, or locked beyond the SQLite busy timeout. Transactions handle concurrent commands and crash recovery. The database contains catalogs, slots, manual disables, quota snapshots, and a decision log. The log stores IDs, category, versions, route, reasons, timing, and check results. It excludes prompts, code, summaries, and credentials. A project path is stored as a hash in the log. Slot records keep the real path so the user can resolve conflicts.
 
 The core accepts normalized quota input. Snapshot loading starts when an adapter produces snapshots. In the first release, use `relay provider disable <provider> --until <time>` when a limit is reached.
 

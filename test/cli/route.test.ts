@@ -17,12 +17,12 @@ writeFileSync(catalogPath, JSON.stringify({ ...fixture, observedAt: Date.now() }
 
 const request = {
   category: "routine_review", size: "normal", risk: "low",
-  access: "read", needs: ["shell"], project: "/fixture/checkout", depth: 0,
+  access: "read", needs: ["shell"], project: cwd, depth: 0,
 };
 
 function run(input: string, paths = { policy, catalog: catalogPath }) {
   const result = spawnSync(process.execPath, [
-    entry, "route", "--json", "--policy", paths.policy, "--catalog", paths.catalog,
+    entry, "route", "--json", "--policy", paths.policy, "--catalog", paths.catalog, "--state-dir", join(cwd, "state"),
   ], { input, encoding: "utf8", cwd });
   if (result.error) throw result.error;
   return result;

@@ -199,7 +199,7 @@ A stored catalog avoids repeating this output for every task. Since the agent co
 
 ### Checking the setup
 
-`relay check --policy PATH [--project PATH] [--host ID] [--state-dir PATH]` verifies the policy, `hosts.toml`, state access, Node 24, and the T3, Codex, and Claude Code versions. With `--project`, it also reports the stored catalog's age and any version change since the import. It prints one JSON document, runs only `<client> --version`, and makes no model request. A failure exits with 1, and missing clients, missing `hosts.toml`, and an expired catalog are warnings. The [live checks](t3-live-checks.md) describe the manual comparison with a real T3 server.
+`relay check --policy PATH [--project PATH] [--host ID] [--state-dir PATH]` verifies the policy, `hosts.toml`, state access, Node 24, and the T3, Codex, and Claude Code versions. With `--project`, it also reports the stored catalog's age and any version change since the import. It also lists each `hosts.toml` instance as `billing:<instance>` with `current` or the reason its attestation isn't current, using the same rule as the billing gate. It prints one JSON document, runs only `<client> --version`, and makes no model request. A failure exits with 1, and missing clients, missing `hosts.toml`, and an expired catalog are warnings. The [live checks](t3-live-checks.md) describe the manual comparison with a real T3 server.
 
 ## Dispatch and outcomes
 

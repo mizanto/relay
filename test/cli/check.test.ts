@@ -100,6 +100,31 @@ test("a current attestation and a stored catalog are reported without exposing d
   assert.equal(byName(f.run("--project", join(f.dir, "missing")).output.checks, "project").status, "fail");
 });
 
+test("each instance shows whether its attestation is current, by the same rules as the billing gate", (t) => {
+  const f = fixture(t);
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const instance = (name: string, provider: string, extra: string) =>
+    `[t3.instances.${name}]\nprovider = "${provider}"\n${extra}\n`;
+  const good = `sign_in = "subscription"\nbilling = "included_only"\n`;
+  writeFileSync(join(f.dir, "hosts.toml"), `attestation_days = 30\n`
+    + instance("current", "p1", `${good}verified_on = ${day(0)}`)
+    + instance("expired", "p2", `${good}verified_on = ${day(-40)}`)
+    + instance("future", "p3", `${good}verified_on = ${day(5)}`)
+    + instance("api", "p4", `sign_in = "api_key"\nbilling = "included_only"\nverified_on = ${day(0)}`)
+    + instance("unconfirmed", "p5", `sign_in = "subscription"\nbilling = "unconfirmed"\nverified_on = ${day(0)}`)
+    + instance("invalidated", "p6", `${good}verified_on = ${day(0)}\ninvalidated = true`)
+    + instance("blank", "p7", good.trim()));
+  const { output } = f.run();
+  const billing = (name: string) => byName(output.checks, `billing:${name}`);
+  assert.deepEqual([billing("current").status, billing("current").detail], ["ok", "current"]);
+  for (const [name, reason] of [["expired", "expired"], ["future", "verified_in_future"],
+    ["api", "sign_in_not_subscription"], ["unconfirmed", "billing_not_included_only"],
+    ["invalidated", "invalidated"], ["blank", "not_verified"]] as const) {
+    assert.deepEqual([billing(name).status, billing(name).detail], ["warn", reason], name);
+  }
+  assert.match(byName(output.checks, "hosts").detail, /1 with a current attestation/);
+});
+
 test("Node 24 is required", () => {
   assert.equal(checkNode("24.8.0").status, "ok");
   assert.equal(checkNode("22.11.0").status, "fail");

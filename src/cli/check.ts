@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { ClientVersions } from "../adapters/t3/catalog.ts";
+import { attestationStatus } from "../core/billing.ts";
 import { resolveCheckout } from "./checkout.ts";
 import { defaultHost } from "./catalog-source.ts";
 import { readHostConfig } from "./host-config.ts";
@@ -61,11 +62,14 @@ export function runCheck(args: string[]): number {
   } else {
     try {
       const hosts = readHostConfig(hostsPath);
-      const current = Object.values(hosts.instances).filter(({ verifiedAt, invalidated }) =>
-        verifiedAt !== undefined && !invalidated && now >= verifiedAt && now - verifiedAt < hosts.attestationDays * DAY).length;
+      const statuses = Object.keys(hosts.instances).map((name) => [name, attestationStatus(hosts, name, now)] as const);
+      const current = statuses.filter(([, status]) => status.current).length;
       add("hosts", current > 0 ? "ok" : "warn",
         `${Object.keys(hosts.instances).length} instances, ${current} with a current attestation, `
           + `${hosts.allowedProjects.length} allowed projects`);
+      for (const [name, status] of statuses) {
+        add(`billing:${name}`, status.current ? "ok" : "warn", status.current ? "current" : status.reason);
+      }
     } catch (error) {
       add("hosts", "fail", error instanceof Error ? error.message : "invalid");
     }

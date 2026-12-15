@@ -98,3 +98,35 @@ Fill this in after the live run. Don't include task text or account data.
 | Recommendations for the five requests | Luna Low, Sol Medium (shared), Sonnet Medium (independent review), Astra Medium, Terra Medium. All `manual` with `project_not_allowed`. `unverified` lists `tools` or `inputs` as expected |
 | Schema differences from the pinned revision | None. Seven further drivers were excluded. Sonnet and Haiku have no speed option, so their dispatch has only the effort. The Anthropic instance ID is `claudeAgent` |
 | User decision on whether the recommendations are reasonable | Approved on 2026-12-15 |
+
+## Live delegation checks (iteration 4, task 4.3)
+
+Run on 2026-12-15 with T3 0.1.16, Codex 0.177.4, and Claude Code 2.1.332, in a disposable local repository with one commit on `main`, no remote, and an allowlist of that one project. Both instances were attested as `subscription` and `included_only` by the user. The threads were opened by the user, and every child was started through T3. The runs recorded no task text and no account data. Five child tasks were used, and the limit was six. No charge outside the subscriptions was reported.
+
+| Check | Result |
+|---|---|
+| OpenAI parent, Anthropic child, small read-only review, clean checkout | Sonnet Medium on `claudeAgent`. `executedModel` was a plain string equal to the requested ID, so `observedModel` was `confirmed`. The child ran in a separate T3 worktree. The decision ran `started`, then `passed`, and the slot was freed |
+| Anthropic parent, OpenAI child, same task | Sol Medium on `codex`, with the same result and the same shape of `executedModel`. The parent read `executedModel` with `task_status`, because the completion message omitted it |
+| Worktree base | Both worktrees were created from the parent's current commit, including a commit that exists only on a local branch and isn't on `main`: the child HEAD equaled the branch HEAD, not `main`. Uncommitted edits stay out of a worktree, as the contract says. Not covered: a parent checkout with uncommitted changes next to a worktree child |
+| Repeated `delegate_task` with identical arguments | T3 returned the same task and thread IDs. The thread had one child, and Relay recorded one `started` attempt |
+| Wait timeout, then cancel | `t3_thread_wait` with a 10 s timeout returned `timedOut` while the child was running, and Relay answered `wait`. The slot was `running` during the wait. `task_cancel` returned `cancel_requested`, and `task_status` then showed `interrupted` with a result available and never `cancelled`. Five minutes later the status was unchanged, with one run and no pending runs. No child process was left, the worktree was clean, and Relay offered no fallback |
+| Write in a shared checkout | Terra Medium with `shared` isolation. A second write route during the run returned `stop` with `checkout_in_use` and reserved nothing. The slot was a writer in phase `running`. After completion, HEAD was unchanged, only the intended file was modified, and the diff was exactly one added line. The edit was left uncommitted. `passed` freed the slot |
+| Permission modes `auto-accept-edits` and `auto`, `relay check` and `relay status` only | **Incomplete.** Node 24 was available in every reported run. Of three reported runs, one passed every check including `state`, and two failed the `state` check with `state_unwritable`, so `relay status` also stopped with `state_unwritable`. No run reported a permission prompt or a refused command. Which provider and mode produced each result was not recorded, and a fourth run was not reported. The two failures indicate that at least one thread cannot write the state directory, which would block `route` and `report` there |
+| Final state | `relay status` listed no occupied slots after each run, and the test repository was clean except for the intentional edit |
+
+### Findings
+
+- **`task_cancel` ends as `interrupted`.** T3 never reported `cancelled` for a task stopped by the parent. The design mapped `interrupted` to `unknown`, which held the slot until `relay release`. A report with `stopped: true` now maps it to `cancelled`, as described in [the design](t3-router.md#reporting-t3-results). A plain `cancelled` report already closed the decision.
+- **Child effort is requested but not confirmed.** The dispatch carries the effort option, but `task_status` returns only `executedModel`. Nothing confirms the effort the child used.
+- **No isolation field.** T3 returns no isolation in its responses. The only evidence of a worktree is the child's working directory and its Git state.
+- **T3 adds Git state to the parent repository.** Each worktree child created a branch under `t3/` and checkpoint refs under `refs/t3/`. The worktrees stay on disk after the task finishes. The working tree and HEAD were unaffected.
+- **A hook can dirty the checkout.** A user-level code-navigation hook wrote cache files into the checkout, so the parent's clean-status check stopped the first thread, before Relay ran. Relay would also treat an untracked file as a dirty checkout and use a shared reader instead of a worktree. For the pilot, add the hook's directory to the project's local `.git/info/exclude`, or configure the hook to write outside the checkout. Don't change global Git settings for this.
+- **State write in some threads.** See the permission-mode row. The cause is unconfirmed, so it needs a rerun that records the provider and mode of each thread.
+
+### Not verified
+
+- A parent checkout with uncommitted changes next to a worktree child.
+- Whether a delegated task that is still waiting for approval can be cancelled the same way.
+- Fallback and escalation with a real provider outage. They are covered only by fixtures, because a safe live reproduction would need a real quota or outage.
+- The effort the child actually used.
+- Permission modes other than `auto-accept-edits` and `auto`, and the state-write result for each provider and mode.

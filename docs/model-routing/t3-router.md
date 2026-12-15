@@ -383,6 +383,14 @@ The recommendation-only adapter was checked on December 15, 2026 against T3 0.1.
 - The real result matched the adapter's schema. No tool or input-format fields appear, so every route that needs them is `unverified`, as designed.
 - The recommendations for five varied tasks matched the policy table, and the user confirmed them.
 
+Delegation checks on the same versions (Codex 0.177.4) added these findings:
+
+- `executedModel` is a plain string equal to the model ID in both directions, so it gave no false mismatch. It appears in `task_status`, not always in the completion message.
+- A worktree child starts from the parent's current commit, including a local commit that is not on the default branch.
+- A repeated `delegate_task` with the same `clientRequestId` returns the same task.
+- `task_cancel` ends as `interrupted`, never `cancelled`, and the status stays stable afterwards.
+- T3 returns no isolation field and no effort confirmation, and it leaves `t3/` branches, checkpoint refs, and worktrees in the parent repository.
+
 The details and the comparison are in [T3 live checks](t3-live-checks.md).
 
 ## Later phase: managed launches

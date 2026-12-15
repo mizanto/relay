@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readPolicy } from "../../src/cli/policy-file.ts";
+import { selectRoute } from "../../src/core/route.ts";
+import type { Availability, Catalog, Decision, Request } from "../../src/core/types.ts";
+
+const policy = readPolicy(new URL("../../config/policy.toml", import.meta.url));
+const now = Date.parse("2026-12-15T12:00:00Z");
+const request: Request = {
+  category: "routine_review", size: "normal", risk: "low", access: "read",
+  needs: ["shell"], project: "/checkout", depth: 0,
+};
+
+function catalog(): Catalog {
+  return {
+    observedAt: now,
+    providers: Object.keys(policy.providers).map((provider) => ({
+      provider, instance: `${provider}-instance`, account: `${provider}-account`, coverage: "complete",
+      models: Object.values(policy.roles).filter((role) => role.provider === provider).map((role) => ({
+        model: role.model, efforts: ["low", "medium", "high"], tools: ["shell"],
+        inputs: [...role.inputs], standardSpeed: true, access: "subscription", quotaGroup: "overall",
+      })),
+    })),
+  };
+}
+
+function decide(overrides: Partial<Request> = {}, snapshot = catalog(), availability?: Availability): Decision {
+  return selectRoute({ policy, request: { ...request, ...overrides }, catalog: snapshot, availability, now });
+}
+
+for (const [category, task] of Object.entries(policy.tasks)) {
+  test(`row ${task.row} selects the primary for ${category} and falls back on unavailability`, () => {
+    const first = decide({ category });
+    assert.equal(first.action, "delegate");
+    assert.equal(first.route?.role, task.primary.role);
+    assert.equal(first.route?.effort, task.primary.effort);
+    assert.equal(first.route?.source, "primary");
+
+    const snapshot = catalog();
+    const primary = policy.roles[task.primary.role]!;
+    const provider = snapshot.providers.find((entry) => entry.provider === primary.provider)!;
+    provider.models = provider.models.filter((model) => model.model !== primary.model);
+    const second = decide({ category }, snapshot);
+    assert.equal(second.route?.role, task.fallback[0]!.role);
+    assert.equal(second.route?.effort, task.fallback[0]!.effort);
+    assert.equal(second.route?.source, "fallback");
+    assert.deepEqual(second.excluded, [{ role: task.primary.role, reason: "model_absent" }]);
+  });
+}
+
+test("applies direct, depth, manual selection, risk, and independence rules", () => {
+  assert.deepEqual(decide({ category: "another_task" }).reasons, ["unknown_category"]);
+  assert.deepEqual(decide({ size: "small" }).reasons, ["small_low_risk"]);
+  assert.deepEqual(decide({ depth: 1, independentFrom: "openai" }).reasons, ["depth_limit"]);
+  assert.equal(decide({ manualSelection: true }).action, "manual");
+  assert.deepEqual(decide({ manualSelection: true }).reasons, ["user_selected_route"]);
+  assert.equal(decide({ risk: "high", size: "small" }).route?.role, "astra");
+  const independent = decide({ size: "small", independentFrom: "openai" });
+  assert.equal(independent.route?.role, "sonnet");
+  assert.deepEqual(independent.reasons, ["independence_required"]);
+  assert.deepEqual(independent.excluded, [{ role: "sol", reason: "same_provider_as_author" }]);
+  const snapshot = catalog();
+  snapshot.providers[1]!.models = [];
+  assert.deepEqual(decide({ independentFrom: "openai" }, snapshot).reasons, ["independence_unavailable"]);
+});
+
+test("matches the current instance, model and effort only when independence is unnecessary", () => {
+  const caller = { instance: "openai-instance", model: "gpt-6.2-sol", effort: "medium" } as const;
+  assert.equal(decide({ caller }).action, "direct");
+  assert.equal(decide({ caller: { ...caller, effort: "high" } }).action, "delegate");
+  assert.equal(decide({ caller: { ...caller, instance: "other-instance" } }).action, "delegate");
+  assert.equal(decide({ caller, independentFrom: "anthropic" }).action, "delegate");
+});
+
+test("records every missing capability and rejects paid or nonstandard routes", () => {
+  const snapshot = catalog();
+  const model = snapshot.providers[0]!.models.find((entry) => entry.model === "gpt-6.1-terra")!;
+  Object.assign(model, { tools: [], inputs: [], efforts: [], standardSpeed: false, access: "paid" });
+  const result = decide({ category: "analyze_images", needs: ["shell"], inputs: ["image"] }, snapshot);
+  assert.equal(result.route?.role, "sonnet");
+  assert.deepEqual(result.excluded.map(({ reason }) => reason), [
+    "paid_access", "standard_speed_unavailable", "effort_unavailable", "input_unavailable", "tool_unavailable",
+  ]);
+  assert.equal(decide({ inputs: ["image"] }).route?.role, "sonnet");
+  assert.deepEqual(decide({}, catalog(), { disabledUntil: { openai: now + 1 } }).excluded,
+    [{ role: "sol", reason: "provider_disabled" }]);
+});
+
+test("refreshes missing, stale and incomplete catalogs", () => {
+  assert.equal(selectRoute({ policy, request, now }).action, "refresh_catalog");
+  assert.equal(decide({}, { ...catalog(), observedAt: now - 86_400_000 }).action, "refresh_catalog");
+  const snapshot = catalog();
+  snapshot.providers[0]!.models = [];
+  snapshot.providers[0]!.coverage = "short";
+  assert.equal(decide({}, snapshot).action, "refresh_catalog");
+  assert.equal(decide({ independentFrom: "openai" }, snapshot).route?.role, "sonnet");
+});
+
+test("stops on an invalid policy or an invalid request", () => {
+  assert.deepEqual(selectRoute({ policy: {}, request, now }).reasons, ["invalid_policy"]);
+  assert.deepEqual(decide({ depth: -1 }).reasons, ["invalid_request"]);
+});
+
+test("quota uses fresh provider, account and group signals across client instances", () => {
+  const snapshot = catalog();
+  snapshot.providers[0]!.instance = "another-client";
+  const exhausted = {
+    provider: "openai", account: "openai-account", group: "overall", observedAt: now - 1,
+    windows: [{ remaining: 0, resetAt: now + 10 }],
+  };
+  assert.equal(decide({}, snapshot, { quota: [exhausted] }).route?.role, "sonnet");
+  assert.deepEqual(decide({}, snapshot, { quota: [exhausted] }).excluded,
+    [{ role: "sol", reason: "quota_exhausted" }]);
+  for (const override of [
+    { observedAt: now - 300_000 }, { observedAt: now + 1 }, { account: "old-account" },
+    { group: "separate" }, { windows: [] }, { windows: [{ remaining: 0, resetAt: now }] },
+    { windows: [{ remaining: null, resetAt: now + 1 }] },
+  ]) {
+    assert.equal(decide({}, snapshot, { quota: [{ ...exhausted, ...override }] }).route?.role, "sol");
+  }
+  assert.equal(decide({}, snapshot, { quota: [
+    exhausted, { ...exhausted, observedAt: now, windows: [{ remaining: 1, resetAt: now + 10 }] },
+  ] }).route?.role, "sol");
+});

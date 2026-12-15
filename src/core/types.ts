@@ -1,0 +1,83 @@
+import { z } from "zod";
+import { effortSchema, type RouteSpec } from "./policy.ts";
+
+const name = z.string().min(1);
+const time = z.int().nonnegative();
+
+export const requestSchema = z.strictObject({
+  category: name,
+  size: z.enum(["small", "normal", "large"]),
+  risk: z.enum(["low", "normal", "high"]),
+  access: z.enum(["read", "write"]),
+  needs: z.array(name),
+  inputs: z.array(name).optional(),
+  independentFrom: name.optional(),
+  manualSelection: z.boolean().optional(),
+  caller: z.strictObject({ instance: name, model: name, effort: effortSchema }).optional(),
+  project: name,
+  depth: z.int().nonnegative(),
+});
+export type Request = z.infer<typeof requestSchema>;
+
+const modelSchema = z.strictObject({
+  model: name,
+  efforts: z.array(effortSchema),
+  tools: z.array(name),
+  inputs: z.array(name),
+  standardSpeed: z.boolean(),
+  access: z.enum(["subscription", "paid", "unknown"]),
+  quotaGroup: name.optional(),
+});
+
+const providerSchema = z.strictObject({
+  provider: name,
+  instance: name,
+  account: name.optional(),
+  coverage: z.enum(["complete", "short"]),
+  models: z.array(modelSchema).refine(
+    (models) => new Set(models.map(({ model }) => model)).size === models.length,
+    "Duplicate model IDs",
+  ),
+});
+
+export const catalogSchema = z.strictObject({
+  observedAt: time,
+  providers: z.array(providerSchema).refine(
+    (providers) => new Set(providers.map(({ provider }) => provider)).size === providers.length
+      && new Set(providers.map(({ instance }) => instance)).size === providers.length,
+    "Providers and instances must be unique",
+  ),
+});
+export type Catalog = z.infer<typeof catalogSchema>;
+
+const quotaSchema = z.strictObject({
+  provider: name,
+  account: name,
+  group: name,
+  observedAt: time,
+  windows: z.array(z.strictObject({ remaining: z.number().nonnegative().nullable(), resetAt: time })),
+});
+
+export const availabilitySchema = z.strictObject({
+  disabledUntil: z.record(name, time).optional(),
+  quota: z.array(quotaSchema).optional(),
+});
+export type Availability = z.infer<typeof availabilitySchema>;
+
+export type RouteSource = "primary" | "fallback" | "escalation";
+export type ResolvedRoute = RouteSpec & {
+  source: RouteSource;
+  provider: string;
+  instance: string;
+  model: string;
+};
+
+export type Exclusion = { role: string; reason: string };
+
+export type Decision = {
+  action: "direct" | "delegate" | "refresh_catalog" | "manual" | "stop";
+  route?: ResolvedRoute;
+  reasons: string[];
+  excluded: Exclusion[];
+  policyVersion?: string;
+};

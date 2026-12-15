@@ -106,7 +106,7 @@ The agent runs `relay route --json` and passes the request on stdin. The request
 }
 ```
 
-`independentFrom` names the author's provider and is set only when an independent opinion is required. `depth` is zero for a user's thread.
+`independentFrom` names the author's provider and is set only when an independent opinion is required. `depth` is zero for a user's thread. Use `needs` for tools and the optional `inputs` array for formats such as `image`. Set `manualSelection` to preserve an explicit user choice and suppress an automated route.
 
 ```json
 {
@@ -147,15 +147,15 @@ The core applies these steps in order and records a reason for every exclusion.
 
 1. Validate the policy and request. Return `stop` for an invalid policy and `direct` for an unknown category.
 2. Return `direct` for small, low-risk tasks unless the user requires independence. Also return `direct` when `depth` is greater than zero.
-3. Load the category row. Change a high-risk routine review (No. 22) to an in-depth review (No. 23).
+3. Return `manual` for an explicit user selection. Otherwise load the category row. Change a high-risk routine review (No. 22) to an in-depth review (No. 23).
 4. Build the candidate list from the primary route and the ordered fallbacks. When independence is required, exclude the author's provider.
 5. Return `refresh_catalog` if the catalog is missing or stale, or if a candidate may be hidden by a shortened list. Then exclude candidates that are outside the policy limits, manually disabled, absent from the catalog, or missing a required effort, tool, or input type.
-6. Apply quota signals. Exclude a provider with a confirmed exhausted window until its reset. An unknown quota leaves the primary route in place.
+6. Apply quota signals. Exclude a provider with a confirmed exhausted window until its reset. An unknown quota leaves the primary route in place. Use the latest snapshot for the provider, account, and quota group, including signals shared across client instances. Snapshots expire after five minutes. A missing window leaves the other windows usable.
 7. If the caller already matches the selected route and independence isn't required, return `direct`.
 8. Check the project allowlist and billing. Return `manual` if the project is outside the allowlist or billing is unverified. For a shared writer, return `stop` if another writer holds its checkout slot.
 9. Return `delegate`.
 
-If no candidate remains, return `stop`. If the only missing condition is independence, say so explicitly and offer a local check.
+If no candidate remains, return `stop`. When an independent opinion was requested, report that an independent route is unavailable so the parent can offer a local check.
 
 Hard limits are validated when the policy loads and again for the final route. Fable, Astra above Medium, paid APIs, and nonstandard speed can't be enabled by a table row. Early redistribution by quota headroom stays off until a pair of models has been verified for that category.
 

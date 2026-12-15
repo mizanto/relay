@@ -34,7 +34,7 @@ test("a would-be delegation recommends a route without dispatch arguments", () =
   assert.equal(result.stderr, "");
   const decision = JSON.parse(result.stdout);
   assert.equal(decision.action, "manual");
-  assert.deepEqual(decision.reasons, ["independence_required", "dry_run"]);
+  assert.deepEqual(decision.reasons, ["independence_required", "billing_unconfirmed", "dry_run"]);
   assert.deepEqual(decision.excluded, [{ role: "sol", reason: "same_provider_as_author" }]);
   assert.equal(decision.route.role, "sonnet");
   assert.equal(decision.route.source, "fallback");

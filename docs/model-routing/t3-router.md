@@ -212,9 +212,9 @@ A task gets at most three started attempts, including one fallback and one escal
 
 ## Billing gate
 
-T3 doesn't expose enough information to prove that a run will stay within a subscription. Each provider instance therefore needs a user attestation in the local configuration. It records the sign-in type, confirmation that paid overages are disabled, and the verification date. It is valid for 30 days by default. Set `attestation_days` in `hosts.toml` to change this.
+T3 doesn't expose enough information to prove that a run will stay within a subscription. Each provider instance therefore needs a user attestation in the local configuration. It records the sign-in type, confirmation that paid overages are disabled, and the verification date. It is valid for 30 days by default. Set `attestation_days` in `hosts.toml` to change this. Relay reads this file beside the selected policy and matches the provider and instance to the selected catalog route. Dates start at midnight UTC. An attestation expires at the start of the UTC day reached by adding the configured duration.
 
-Without a current attestation, Relay returns `manual` for new tasks. Expiry doesn't interrupt tasks that are already running. An account change, API-key sign-in, or reported paid usage invalidates it immediately. The attestation is the user's statement and can't detect a later account change on its own. See the [Codex](codex.md) and [Claude](claude.md) billing findings for what to check.
+Without a current attestation, Relay returns `manual` for new tasks. Expiry doesn't interrupt tasks that are already running. An account change, API-key sign-in, or reported paid usage invalidates it immediately. Set `invalidated = true` or remove the verification date when any of these occur. The attestation is the user's statement and can't detect a later account change on its own. See the [Codex](codex.md) and [Claude](claude.md) billing findings for what to check.
 
 ## Policy and state
 
@@ -263,6 +263,7 @@ allowed_projects = []
 
 [t3.instances.codex]
 provider = "openai"
+sign_in = "subscription"
 billing = "included_only"
 verified_on = 2026-12-15
 ```

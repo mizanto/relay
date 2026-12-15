@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { applyBillingGate } from "../core/billing.ts";
+import { readHostConfig } from "./host-config.ts";
 import { parseArgs } from "node:util";
 import { selectRoute } from "../core/route.ts";
 import { catalogSchema, requestSchema, type Catalog, type Decision, type Request } from "../core/types.ts";
@@ -59,8 +62,11 @@ export function runRoute(args: string[]): number {
     }
 
     const catalog = readCatalog(values.catalog);
-    const decision = selectRoute({ policy, request, catalog, now: Date.now() });
-    printDecision(decision.action === "delegate"
+    const now = Date.now();
+    const recommendation = selectRoute({ policy, request, catalog, now });
+    const hosts = readHostConfig(join(dirname(values.policy), "hosts.toml"));
+    const decision = applyBillingGate(recommendation, hosts, now);
+    printDecision(recommendation.action === "delegate"
       ? { ...decision, action: "manual", reasons: [...decision.reasons, "dry_run"] }
       : decision);
     return 0;

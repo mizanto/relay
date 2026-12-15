@@ -180,7 +180,7 @@ export class State {
 
   slots() {
     return this.#db.prepare(`
-      SELECT s.decision_id AS decisionId, s.checkout_id AS checkoutId, s.writer,
+      SELECT s.decision_id AS decisionId, s.checkout_id AS checkoutId, s.checkout_path AS checkoutPath, s.writer,
         s.outside_git AS outsideGit, d.created_at AS createdAt, l.data
       FROM slots s JOIN decisions d ON d.id = s.decision_id
       LEFT JOIN lifecycles l ON l.decision_id = s.decision_id ORDER BY d.created_at, d.id
@@ -228,9 +228,11 @@ export class State {
       .all(now).map(({ provider, until }) => [provider as string, until as number]));
   }
 
-  disableProvider(provider: string, until: number): void {
+  disableProvider(provider: string, until: number, source: "manual" | "automatic"): void {
     this.#db.prepare(`INSERT INTO provider_disables VALUES (?, ?)
-      ON CONFLICT(provider) DO UPDATE SET until = max(until, excluded.until)`).run(provider, until);
+      ON CONFLICT(provider) DO UPDATE
+      SET until = CASE WHEN ? = 1 THEN excluded.until ELSE max(until, excluded.until) END
+    `).run(provider, until, Number(source === "manual"));
   }
 }
 

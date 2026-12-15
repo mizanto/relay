@@ -126,7 +126,7 @@ function transition(state: State, id: string, lifecycle: Lifecycle, report: Repo
     return refresh(lifecycle, kind, kind);
   }
   if (kind === "dispatch_rejected") state.recordAttempt(id, report.sequence, "rejected", lifecycle.route);
-  if ("until" in report) state.disableProvider(lifecycle.route.provider, report.until);
+  if ("until" in report) state.disableProvider(lifecycle.route.provider, report.until, "automatic");
 
   if (checkoutIssue) {
     lifecycle.phase = "closed";

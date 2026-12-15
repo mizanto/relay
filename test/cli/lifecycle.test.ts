@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -90,11 +90,11 @@ test("confirmed failures disable providers, while refresh and rejections spend n
   assert.ok(f.cli(["status"]).disabledUntil.openai > Date.now());
   const route = () => f.cli(["route", "--policy", f.policy, "--catalog", f.catalog], f.request);
   assert.equal(route().route.provider, "anthropic");
-  assert.equal(f.cli(["provider", "enable", "openai"]).action, "enabled");
+  assert.equal(f.cli(["provider", "enable", "openai", "--policy", f.policy]).action, "enabled");
   assert.equal(route().route.provider, "openai");
   assert.equal(f.cli(["status"]).disabledUntil.openai, undefined);
   const until = Date.now() + 1000;
-  assert.equal(f.cli(["provider", "disable", "openai", "--until", new Date(until).toISOString()]).action, "disabled");
+  assert.equal(f.cli(["provider", "disable", "openai", "--until", new Date(until).toISOString(), "--policy", f.policy]).action, "disabled");
   assert.ok(f.cli(["status"]).disabledUntil.openai);
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(until - Date.now(), 0) + 10);
   assert.equal(f.cli(["status"]).disabledUntil.openai, undefined);
@@ -114,13 +114,42 @@ test("confirmed quota exhaustion retains the slot for fallback", (t) => {
   assert.ok(f.cli(["status"]).disabledUntil.openai);
 });
 
+test("provider commands reject providers outside the selected policy", (t) => {
+  const f = fixture(t);
+  const until = new Date(Date.now() + 60_000).toISOString();
+  const disable = f.cli(["provider", "disable", "unlisted", "--until", until, "--policy", f.policy]);
+  const enable = f.cli(["provider", "enable", "unlisted", "--policy", f.policy]);
+  for (const result of [disable, enable]) {
+    assert.deepEqual(result, { action: "stop", reason: "unknown_provider" });
+  }
+  assert.deepEqual(f.cli(["status"]).disabledUntil, {});
+});
+
+test("explicit provider disables replace the expiry, while reports can only extend it", (t) => {
+  const f = fixture(t);
+  const now = Date.now();
+  const disable = (until: number) => f.cli([
+    "provider", "disable", "openai", "--until", new Date(until).toISOString(), "--policy", f.policy,
+  ]);
+  assert.equal(disable(now + 180_000).action, "disabled");
+  assert.equal(disable(now + 120_000).action, "disabled");
+  assert.equal(f.cli(["status"]).disabledUntil.openai, now + 120_000);
+
+  assert.equal(f.report(1, 1, "started").action, "wait");
+  const fallback = f.report(2, 1, "unavailable", {
+    cause: "quota_exhausted", stopped: true, until: now + 60_000, request: f.request,
+  });
+  assert.equal(fallback.route.source, "fallback");
+  assert.equal(f.cli(["status"]).disabledUntil.openai, now + 120_000);
+});
+
 test("uncertain stops retain the slot until explicit release", (t) => {
   const f = fixture(t);
   f.report(1, 1, "started");
   assert.equal(f.report(2, 1, "unknown").action, "stop");
   const status = f.cli(["status"]);
   assert.equal(status.slots[0].phase, "held");
-  assert.ok(!JSON.stringify(status).includes(f.project));
+  assert.equal(status.slots[0].checkoutPath, realpathSync.native(f.project));
   assert.equal(f.cli(["release", f.id]).action, "released");
   assert.equal(f.cli(["release", f.id]).action, "released");
   assert.equal(f.cli(["status"]).slots.length, 0);

@@ -18,7 +18,7 @@ Relay is a user-level model router for coding agents. Use T3 Code for the first 
 
 ## Temporary model routing guidance
 
-Use these preferences when a model can be chosen for a new task or when delegation is already authorized. For an active session, handle small tasks directly. Choose the most specific applicable row in the [full routing policy](docs/model-routing/policy.md) when this summary leaves a choice unclear.
+Use these preferences when a model can be chosen for a new task or when delegation is already authorized. For an active session, handle small tasks directly. Choose the most specific applicable row in the [full routing policy](docs/model-routing/policy.md) when this summary leaves a choice unclear. If the two differ, follow the full policy.
 
 | Task | Primary | Other-provider fallback | Quality escalation |
 | --- | --- | --- | --- |
@@ -28,9 +28,10 @@ Use these preferences when a model can be chosen for a new task or when delegati
 | Screenshots and visual analysis | Terra Medium | Sonnet Medium | OpenAI: Terra High. Anthropic: Opus Medium |
 | Mechanical edits and simple unit tests | Terra Medium | Haiku Medium | OpenAI: Sol Medium. Anthropic: Sonnet Medium |
 | Small bug fixes | Sol Low | Sonnet Low | OpenAI: Sol Medium. Anthropic: Sonnet Medium |
-| Feature work, standard debugging, standard code review | Sol Medium | Sonnet Medium | OpenAI: Sol High for implementation or debugging, Astra Medium for review. Anthropic: Sonnet High for implementation or debugging, Opus Medium for review |
+| Feature work, standard debugging, standard code review | Sol Medium | Sonnet Medium | Implementation or debugging: Sol High (OpenAI) or Sonnet High (Anthropic). Review: Astra Medium |
 | Complex refactoring or implementation planning | Sol High | Sonnet High | OpenAI: Astra Medium. Anthropic: Opus Medium |
-| Architecture, system design, deep review or complex debugging | Astra Medium | Opus Medium | OpenAI: Astra Medium for a second opinion after an Anthropic attempt. Anthropic: Opus High. Use human review if no suitable unused model remains |
+| Complex debugging | Astra Medium | Opus Medium | Opus High once for a second opinion, then human review |
+| Architecture, system design or deep review | Astra Medium | Opus Medium | Human review |
 | Session orchestration | Sol Medium | Sonnet Medium | OpenAI: Sol High. Anthropic: Sonnet High. Escalate only the difficult decision |
 
 Model names are policy labels. Resolve them against the active client's catalog. The current research maps them to `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5`. Verify availability, exact ID, effort, tools and permissions before launching. Surface unavailable routes explicitly.

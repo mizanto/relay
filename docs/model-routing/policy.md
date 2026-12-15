@@ -34,7 +34,7 @@ Confidence applies to the choice of primary model. **Medium** means a closely re
 |---|---|---|---|---|---|---|
 | 1 | Find files and symbols | Luna L | Haiku L | Terra M | Low | Repositories. Start with text search and the symbol index, then resolve ambiguous references |
 | 2 | Find documentation | Haiku M | Terra M | Sonnet M | Low | Documents. Verify the version and primary source |
-| 3 | Extract structured data | Haiku M | Luna L | Terra M | Low | Documents. Check the schema and look for missing fields. For scans, see No. 11 |
+| 3 | Extract structured data | Haiku M | Luna L | Terra M or Sonnet M | Low | Documents. Check the schema and look for missing fields. For scans, see No. 11 |
 | 4 | Write commit messages | Luna L | Haiku L | Terra L | Low | Check against the staged diff and project rules |
 | 5 | Formatting | Luna L | Haiku L | Terra M | Low | Use the standard formatter first. Escalate only if rules conflict |
 | 6 | Compact context | Terra M | Haiku M | Sol M | Low | Documents. Preserve decisions, constraints, and pending actions |
@@ -58,7 +58,7 @@ Confidence applies to the choice of primary model. **Medium** means a closely re
 | 24 | Verify review findings | Sonnet M | Sol M | Opus M | Low | Review. Independently reproduce each material finding |
 | 25 | Analyze logs | Terra M | Haiku M | Sol M | Low | Reconstruct the timeline from events and request IDs |
 | 26 | Debugging | Sol M | Sonnet M | Sol H | Low | Code. Find a minimal reproducible example |
-| 27 | Complex debugging | Astra M | Opus M | Expert | Medium | Code. Use an experiment to test competing hypotheses |
+| 27 | Complex debugging | Astra M | Opus M | Opus H, then expert | Medium | Code. Use an experiment to test competing hypotheses. The Opus H step is a hypothesis |
 | 28 | Analyze performance | Sol H | Sonnet H | Astra M | Low | Confirm the bottleneck by profiling and repeating measurements |
 | 29 | Defensive security review | Astra M | Opus M | Expert | Low | Review. Manually verify security properties and disputed findings |
 | 30 | Break down a task | Sol M | Sonnet M | Sol H | Low | Reasoning. Check dependencies and where changes overlap |
@@ -73,6 +73,6 @@ Confidence applies to the choice of primary model. **Medium** means a closely re
 
 1. First check user constraints, subscription access without paid overages, permissions, data sharing, tools, and context size. Use standard speed, exclude Fable, and cap automatic Astra selection at M. If the required mode is unavailable, rule out the candidate and state the reason. Any substitution with a more expensive model must be explicit.
 2. Use the fallback when the primary model is unavailable. Shift work in advance only between verified equivalents, taking into account the remaining quota and time to reset for both windows. When limits are unknown, keep the primary route until there is an explicit signal. API prices and benchmark results expressed in dollars do not measure subscription usage.
-3. Escalate once if a specific check still fails after resolving environment errors. Pass along the original task, current diff, verification results, and unresolved question. If the escalation candidate is unavailable, has already been used, or offers no expected advantage after the fallback, stop and describe the unresolved problem. “Expert” marks the limit of automation and means handing the result to a person. A quota shortage alone is insufficient grounds to repeat a check with another provider under the escalation rule.
+3. Escalate once if a specific check still fails after resolving environment errors. When a row lists two models, use the first one that is available and hasn't been tried at the same or higher effort. Pass along the original task, current diff, verification results, and unresolved question. If the escalation candidate is unavailable, has already been used, or offers no expected advantage after the fallback, stop and describe the unresolved problem. “Expert” marks the limit of automation and means handing the result to a person. For No. 27, Opus H provides one second opinion before human review. The cited code benchmarks show similar results for Opus and Astra, so any gain from this step still needs to be measured. A quota shortage alone is insufficient grounds to repeat a check with another provider under the escalation rule.
 4. For Nos. 24 and 34, choose a provider different from the author's when an independent opinion is needed. If independence is required and a second provider is unavailable, make that explicit. A local test is sufficient for a simple clarification. Small design decisions fall under No. 31. Nos. 32–34 cover tasks with significant system-wide consequences.
 5. First use your own examples to test the uncertain choices between Sol L and M for review, Terra M and H for code exploration, and Sonnet M and Sol M for orchestration. Use identical repository snapshots and instructions, and record client and model versions, available tools, quality, elapsed time, and measurable usage. Change one variable at a time. Reassess equivalence after a version or toolset change.

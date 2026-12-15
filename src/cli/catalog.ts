@@ -71,7 +71,8 @@ export function runCatalog(args: string[]): number {
     return printResult({
       action: "imported", host, observedAt: catalog.observedAt, diagnostics,
       providers: catalog.providers.map(({ provider, instance, coverage, models, absent }) =>
-        ({ provider, instance, coverage, models: models.map(({ model }) => model), absent: absent ?? [] })),
+        ({ provider, instance, coverage, absent: absent ?? [],
+          models: models.map(({ model, efforts, standardSpeed, speedOption }) => ({ model, efforts, standardSpeed, speedOption })) })),
     });
   } catch (error) {
     if (error instanceof Error && error.constructor === Error) {

@@ -197,6 +197,10 @@ The command reads the raw `orchestrator_capabilities` result from stdin and prin
 
 A stored catalog avoids repeating this output for every task. Since the agent copies the data, Relay treats it as a hint and relies on T3's validation at dispatch. If one refresh doesn't resolve the problem, Relay returns `stop`. Refresh it after a version change, expiry, or a `model_unavailable` response. A Relay-owned MCP client with read-only access could later remove the copying step, but it would need separate user authorization.
 
+### Checking the setup
+
+`relay check --policy PATH [--project PATH] [--host ID] [--state-dir PATH]` verifies the policy, `hosts.toml`, state access, Node 24, and the T3, Codex, and Claude Code versions. With `--project`, it also reports the stored catalog's age and any version change since the import. It prints one JSON document, runs only `<client> --version`, and makes no model request. A failure exits with 1, and missing clients, missing `hosts.toml`, and an expired catalog are warnings. The [live checks](t3-live-checks.md) describe the manual comparison with a real T3 server.
+
 ## Dispatch and outcomes
 
 The agent reports each transition with `relay report <decisionId>` and a JSON object on stdin. Each active decision starts with attempt number 1. Submit `sequence: 1` for the first report and increment the sequence by one per accepted report. Include the current `attempt` on every report. A newly offered route advances the attempt number. Send `kind: "started"` after a launch is confirmed. A repeated report returns its recorded response with `duplicate: true`. Relay rejects reports for an earlier attempt or out-of-order sequence.

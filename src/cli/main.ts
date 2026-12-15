@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { runCheck } from "./check.ts";
 import { runCatalog } from "./catalog.ts";
 import { runProvider } from "./provider.ts";
 import { runReport } from "./report.ts";
@@ -9,7 +10,7 @@ import { runRoute } from "./route.ts";
 const args = process.argv.slice(2);
 
 if (args.length === 0 || (args.length === 1 && args[0] === "--help")) {
-  console.log("Usage: relay [--help | --version]\n       relay route [--json] --policy PATH [--catalog PATH] [--host ID] [--state-dir PATH]\n       relay report ID --policy PATH [--catalog PATH] [--host ID] [--state-dir PATH]\n       relay catalog import --policy PATH --project PATH [--host ID] [--search MODEL] [--t3-version V] [--codex-version V] [--claude-version V] [--state-dir PATH]\n       relay status [--state-dir PATH]\n       relay release ID [--state-dir PATH]\n       relay provider disable PROVIDER --until TIME [--policy PATH] [--state-dir PATH]\n       relay provider enable PROVIDER [--policy PATH] [--state-dir PATH]");
+  console.log("Usage: relay [--help | --version]\n       relay route [--json] --policy PATH [--catalog PATH] [--host ID] [--state-dir PATH]\n       relay report ID --policy PATH [--catalog PATH] [--host ID] [--state-dir PATH]\n       relay catalog import --policy PATH --project PATH [--host ID] [--search MODEL] [--t3-version V] [--codex-version V] [--claude-version V] [--state-dir PATH]\n       relay check --policy PATH [--project PATH] [--host ID] [--state-dir PATH]\n       relay status [--state-dir PATH]\n       relay release ID [--state-dir PATH]\n       relay provider disable PROVIDER --until TIME [--policy PATH] [--state-dir PATH]\n       relay provider enable PROVIDER [--policy PATH] [--state-dir PATH]");
 } else if (args.length === 1 && args[0] === "--version") {
   const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   console.log(manifest.version);
@@ -19,6 +20,8 @@ if (args.length === 0 || (args.length === 1 && args[0] === "--help")) {
   process.exitCode = runReport(args.slice(1));
 } else if (args[0] === "status" || args[0] === "release") {
   process.exitCode = runStatus(args.slice(1), args[0] === "release");
+} else if (args[0] === "check") {
+  process.exitCode = runCheck(args.slice(1));
 } else if (args[0] === "catalog") {
   process.exitCode = runCatalog(args.slice(1));
 } else if (args[0] === "provider") {

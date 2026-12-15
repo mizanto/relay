@@ -63,6 +63,8 @@ test("an import stores only policy fields, separately for each host and project"
   assert.equal(output.action, "imported");
   assert.deepEqual(output.providers.map(({ provider, instance }: { provider: string; instance: string }) => [provider, instance]),
     [["openai", "codex"], ["anthropic", "claude"]]);
+  assert.deepEqual(output.providers[0].models[2],
+    { model: "gpt-6.2-sol", efforts: ["low", "medium", "high"], standardSpeed: true, speedOption: true });
   const stored = f.sql("SELECT host, catalog, versions FROM catalogs") as Array<{ host: string; catalog: string; versions: string }>;
   assert.equal(stored.length, 1);
   assert.doesNotMatch(readFileSync(join(f.state, "relay.sqlite")).toString("latin1"), /MARKER/);

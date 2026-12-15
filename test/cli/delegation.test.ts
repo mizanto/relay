@@ -443,3 +443,35 @@ test("repeated wait, close, and stop reports are unchanged", (t) => {
   assert.deepEqual(f.report(id, 1, 1, "started"), { ...started, duplicate: true });
   assert.deepEqual(f.report(id, 2, 1, "passed"), { ...passed, duplicate: true });
 });
+
+test("after a lost response, a rejection or an options error still reaches the fallback", (t) => {
+  const rejected = fixture(t);
+  const { decisionId: id } = rejected.route();
+  assert.equal(rejected.report(id, 1, 1, "unknown").action, "stop");
+  const fallback = rejected.report(id, 2, 1, "dispatch_rejected", { cause: "model_unavailable", request: rejected.write });
+  assert.equal(fallback.action, "delegate");
+  assert.equal(fallback.route.source, "fallback");
+  assert.equal(rejected.sql("SELECT count(*) AS v FROM attempts WHERE kind = 'started'").v, 0);
+  assert.equal(rejected.sql("SELECT count(*) AS v FROM attempts WHERE kind = 'rejected'").v, 1);
+  assert.equal(rejected.slots(), 1);
+  assert.equal(rejected.report(id, 3, 2, "started").action, "wait");
+
+  const options = fixture(t);
+  const second = options.route();
+  assert.equal(options.report(second.decisionId, 1, 1, "unknown").action, "stop");
+  assert.equal(options.report(second.decisionId, 2, 1, "invalid_request").action, "refresh_catalog");
+  options.importCatalog();
+  const again = options.report(second.decisionId, 3, 1, "catalog_refreshed", { request: options.write });
+  assert.equal(again.action, "delegate");
+  assert.equal(again.route.source, "primary");
+  assert.equal(options.slots(), 1);
+});
+
+test("an unknown outcome of a running task still rejects a dispatch rejection or an options error", (t) => {
+  const f = fixture(t);
+  const { decisionId: id } = f.route();
+  f.report(id, 1, 1, "started");
+  assert.equal(f.report(id, 2, 1, "unknown").action, "stop");
+  assert.equal(f.report(id, 3, 1, "dispatch_rejected", { cause: "model_unavailable", request: f.write }).reason, "report_out_of_order");
+  assert.equal(f.report(id, 3, 1, "invalid_request").reason, "report_out_of_order");
+});

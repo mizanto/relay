@@ -241,7 +241,7 @@ A `t3_result` response includes `observedModel`: `confirmed` when `executedModel
 |---|---|
 | T3 returns `model_unavailable` or `provider_unavailable` | Record a rejected dispatch. Continue through fallback after a rejected primary or fallback, or through escalation after a rejected escalation |
 | T3 rejects an option as `invalid_request` | Allow one catalog refresh per decision. Its observation time must be later than the rejection. Re-offer only the original route and options. A second rejection closes the decision with `options_rejected` |
-| The response to `delegate_task` is lost | Repeat the identical call with the same `clientRequestId` in the same session. If the attempt was reported `unknown` while still offered and the child is found later, report `started` for the same attempt. The attempt is recorded once, the slot stays, and a later failed check escalates as usual |
+| The response to `delegate_task` is lost | Repeat the identical call with the same `clientRequestId` in the same session. If the attempt was reported `unknown` while still offered and the child is found later, report `started`, `dispatch_rejected`, or `invalid_request` for the same attempt. A start is recorded once and the slot stays. A rejection or an options error is handled as usual, consumes no attempt, and keeps the slot for the fallback. A decision that was held while running accepts none of these. A later failed check escalates as usual |
 | A wait times out | The child is still running. Keep the task open |
 | Task is `waiting` | Surface the question or approval. Don't reroute |
 | `completed`, and `executedModel` differs from the request | Keep the result, mark the route mismatched, and stop further automation for this task |

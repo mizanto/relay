@@ -55,7 +55,8 @@ function ordered(lifecycle: Lifecycle, kind: Report["kind"]): boolean {
       return kind === "cancelled" || kind === "model_mismatch"
         || (lifecycle.hold === "unknown" && ["unavailable", "passed", "quality_failure", "permission_denied"].includes(kind))
         // The launch response was lost and the child was found later, so the same attempt starts once.
-        || (lifecycle.hold === "unknown" && lifecycle.heldFrom === "offered" && kind === "started");
+        || (lifecycle.hold === "unknown" && lifecycle.heldFrom === "offered"
+          && ["started", "dispatch_rejected", "invalid_request"].includes(kind));
     default:
       return false;
   }
@@ -135,6 +136,11 @@ function retryRoute(state: State, id: string, lifecycle: Lifecycle,
 function transition(state: State, id: string, lifecycle: Lifecycle, report: Report,
   checkoutIssue?: string, context?: Context): Result {
   const { kind } = report;
+  // A launch that was never confirmed was rejected or refused after all, so the hold ends and the report is handled as usual.
+  if (lifecycle.phase === "held" && lifecycle.heldFrom === "offered" && (kind === "dispatch_rejected" || kind === "invalid_request")) {
+    lifecycle.hold = undefined;
+    lifecycle.heldFrom = undefined;
+  }
   if (kind === "started") {
     state.recordAttempt(id, report.sequence, "started", lifecycle.route);
     lifecycle.phase = "running";

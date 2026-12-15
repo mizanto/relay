@@ -122,6 +122,7 @@ Run on 2026-12-15 with T3 0.1.16, Codex 0.177.4, and Claude Code 2.1.332, in a d
 - **T3 adds Git state to the parent repository.** Each worktree child created a branch under `t3/` and checkpoint refs under `refs/t3/`. The worktrees stay on disk after the task finishes. The working tree and HEAD were unaffected.
 - **A hook can dirty the checkout.** A user-level code-navigation hook wrote cache files into the checkout, so the parent's clean-status check stopped the first thread, before Relay ran. Relay would also treat an untracked file as a dirty checkout and use a shared reader instead of a worktree. For the pilot, add the hook's directory to the project's local `.git/info/exclude`, or configure the hook to write outside the checkout. Don't change global Git settings for this.
 - **Codex can't write the state directory in the narrow modes.** In `auto-accept-edits` and `auto`, T3 gives Codex a `workspaceWrite` sandbox with no extra writable folders (`codexRuntimeModeTurnDefaults` in T3's `CodexAdapter.ts`), and the state directory is outside the working folder. `route` and `report` can't run there, so Codex can't delegate in these modes. Claude has no such limit. Relay must not require `full-access` as the fix.
+- **A narrow Codex execution rule fixed the plain commands but not the pipeline.** A rule allowing only `node` with the absolute path to Relay's `main.js` passed `codex execpolicy check` for the allowed and refused commands. In `auto-accept-edits` and `auto`, `relay check` then reported `state` as `ok`, and `relay status` worked. The real request form, `printf … | node … route`, still returned `direct` with `state_unavailable`: the route found no state, and no decision was stored. The most likely cause is that the `printf` part of the pipeline matches no rule, so the whole command stays in the sandbox. This wasn't confirmed, because the tool can't evaluate a shell pipeline. The rule was removed. Allowing `printf` as well would widen the rule beyond Relay, so it needs a separate decision. A local MCP server for Relay would avoid the shell and the sandbox rule.
 
 ### Not verified
 
@@ -130,4 +131,4 @@ Run on 2026-12-15 with T3 0.1.16, Codex 0.177.4, and Claude Code 2.1.332, in a d
 - Fallback and escalation with a real provider outage. They are covered only by fixtures, because a safe live reproduction would need a real quota or outage.
 - The effort the child actually used.
 - Permission modes other than `auto-accept-edits`, `auto`, and `full-access`, and `approval-required`.
-- A Codex execution rule that lets the Relay command run outside the sandbox (see the follow-up in the plan).
+- Codex without sandbox escalation for the Relay command in a pipeline. See the finding on the execution rule.

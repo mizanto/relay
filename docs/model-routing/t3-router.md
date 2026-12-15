@@ -206,7 +206,7 @@ A task gets at most three started attempts, including one fallback and one escal
 - **Slots.** Relay allows two concurrent children per user and one writer per checkout. Slots are reserved atomically when Relay returns `delegate`. Relay uses the real Git worktree root as the checkout identity. Nested directories and symlinks resolve to the same checkout, while linked worktrees have separate identities. Dry-run decisions are recorded without reserving a slot.
 - **Stale slots.** A writer slot never expires automatically. `relay status` shows it, and `relay release` clears it after the task is confirmed stopped.
 - **Writers.** Use `shared` isolation unless the request asks for `worktree`. A shared writer holds its checkout slot, and the parent waits until the child finishes before editing. A worktree writer counts only toward the two-child limit.
-- **Reviewers.** Use `worktree` in a clean Git checkout. Otherwise use `shared`, and compare Git fingerprints before and after. A changed fingerprint invalidates the read-only claim and is shown to the user. Relay never reverts the changes.
+- **Reviewers.** Use `worktree` in a clean Git checkout. Otherwise use `shared`, and compare Git fingerprints before and after. The fingerprint covers HEAD, index entries, and the paths and contents of tracked and non-ignored untracked files. It records symlink targets without opening them. A changed fingerprint invalidates the read-only claim and is shown to the user. Relay never reverts the changes.
 - **Outside Git.** Allow one child at a time. Relay can't verify read-only behavior there and says so in the decision.
 - **Depth.** Every brief forbids further delegation. No depth limit was found in T3's `delegate_task` handler, so this remains an instruction.
 

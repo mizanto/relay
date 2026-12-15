@@ -55,7 +55,7 @@ flowchart LR
 
 **CLI instead of MCP.** A CLI adds no tool schemas to each conversation, works for both providers, and can be tested without T3. Its main risk is the agent's shell sandbox, which may block writes to Relay's state directory. If that happens, Relay refuses to delegate. If the pilot shows this is common, wrap the same core in a local stdio MCP server.
 
-**TypeScript on Node 24.** This is the recommended stack. The Claude Code Mod uses TypeScript, so it can import the core directly. Node 24 is already installed on this machine.
+**TypeScript on Node 24.** The Claude Code Mod uses TypeScript, so it can import the core directly. A Go binary would remove the Node dependency but couldn't share the core with the Mod. Node is installed through nvm on this machine, so the shell that T3 starts may not find `node` or `relay`. Check this before enabling delegation, and use absolute paths if needed.
 
 ```text
 src/core/          policy types, route selection, attempt rules
@@ -63,6 +63,30 @@ src/adapters/t3/   catalog, dispatch arguments, outcomes
 src/cli/           commands, configuration, state, Git fingerprint
 test/              policy table, contracts, recorded T3 fixtures
 ```
+
+## Adding providers
+
+The first release supports OpenAI and Anthropic. Three choices keep the core open to others:
+
+- **Provider IDs are data.** The policy declares them, and the core only checks whether two IDs are equal. It has no provider names or provider-specific branches.
+- **Fallbacks are an ordered list.** Each row has one entry today. A third provider adds an entry without changing the schema or the limit of one fallback attempt.
+- **T3 differences live in one table.** For each T3 driver, the adapter maps the effort option and the standard-speed setting. Relay excludes a driver that has no entry.
+
+```ts
+const drivers = {
+  codex: { effort: "reasoningEffort", standardSpeed: { serviceTier: "default" } },
+  claudeAgent: { effort: "effort", standardSpeed: { fastMode: false } },
+};
+```
+
+To add a provider available in T3:
+
+1. Document its subscription access, billing risks, and effort levels.
+2. Add the provider, its models, and the chosen table rows to the policy. This also approves it as a recipient of task data.
+3. Add its driver entry and catalog fixtures.
+4. Add its instance and billing attestation to `hosts.toml`, then run the live checks.
+
+The core should need no changes. A test with a fictional third provider verifies this. The first release has no plugin system, automatic provider discovery, or model scoring, and supports one instance per provider. A provider that T3 doesn't support needs a separate execution adapter, which is outside this design.
 
 ## Request and decision
 
@@ -124,7 +148,7 @@ The core applies these steps in order and records a reason for every exclusion.
 1. Validate the policy and request. Return `stop` for an invalid policy and `direct` for an unknown category.
 2. Return `direct` for small, low-risk tasks unless the user requires independence. Also return `direct` when `depth` is greater than zero.
 3. Load the category row. Change a high-risk routine review (No. 22) to an in-depth review (No. 23).
-4. Build the candidate list from the primary route and fallback. When independence is required, exclude the author's provider.
+4. Build the candidate list from the primary route and the ordered fallbacks. When independence is required, exclude the author's provider.
 5. Return `refresh_catalog` if the catalog is missing or stale, or if a candidate may be hidden by a shortened list. Then exclude candidates that are outside the policy limits, manually disabled, absent from the catalog, or missing a required effort, tool, or input type.
 6. Apply quota signals. Exclude a provider with a confirmed exhausted window until its reset. An unknown quota leaves the primary route in place.
 7. If the caller already matches the selected route and independence isn't required, return `direct`.
@@ -147,7 +171,7 @@ The agent reports each transition with `relay report <decisionId>`. Relay return
 
 | Event | Response |
 |---|---|
-| T3 returns `model_unavailable` or `provider_unavailable` | No work started. Exclude the candidate and route once more |
+| T3 returns `model_unavailable` or `provider_unavailable` | No work started. Exclude the candidate and route again |
 | T3 rejects an option as `invalid_request` | Stop and refresh the catalog. Don't retry with the option removed |
 | The response to `delegate_task` is lost | Repeat the identical call with the same `clientRequestId` in the same session |
 | A wait times out | The child is still running. Keep the task open |
@@ -174,9 +198,9 @@ A task gets at most three started attempts, including one fallback and one escal
 
 ## Billing gate
 
-T3 doesn't expose enough information to prove that a run will stay within a subscription. Each provider instance therefore needs a user attestation in the local configuration. It records the sign-in type, confirmation that paid overages are disabled, and the verification date. The proposed lifetime is 30 days.
+T3 doesn't expose enough information to prove that a run will stay within a subscription. Each provider instance therefore needs a user attestation in the local configuration. It records the sign-in type, confirmation that paid overages are disabled, and the verification date. It is valid for 30 days by default. Set `attestation_days` in `hosts.toml` to change this.
 
-Without a current attestation, Relay returns `manual`. An account change, API-key sign-in, or reported paid usage invalidates it immediately. The attestation is the user's statement and can't detect a later account change on its own. See the [Codex](codex.md) and [Claude](claude.md) billing findings for what to check.
+Without a current attestation, Relay returns `manual` for new tasks. Expiry doesn't interrupt tasks that are already running. An account change, API-key sign-in, or reported paid usage invalidates it immediately. The attestation is the user's statement and can't detect a later account change on its own. See the [Codex](codex.md) and [Claude](claude.md) billing findings for what to check.
 
 ## Policy and state
 
@@ -190,6 +214,9 @@ max_children = 2
 max_depth = 1
 max_attempts = 3
 
+[providers.openai]
+[providers.anthropic]
+
 [roles.sol]
 provider = "openai"
 model = "gpt-6.2-sol"
@@ -200,15 +227,22 @@ provider = "openai"
 model = "gpt-6.3-astra"
 max_effort = "medium"
 
+[roles.sonnet]
+provider = "anthropic"
+model = "claude-sonnet-5-5"
+max_effort = "high"
+
 [tasks.implement_feature]
 row = 20
 primary = { role = "sol", effort = "medium" }
-fallback = { role = "sonnet", effort = "medium" }
+fallback = [{ role = "sonnet", effort = "medium" }]
 escalation = [{ role = "sol", effort = "high" }]
 ```
 
 ```toml
 # hosts.toml
+attestation_days = 30
+
 [t3.instances.codex]
 provider = "openai"
 billing = "included_only"
@@ -232,18 +266,19 @@ User model choices, including an `@model` mention, take precedence. Relay record
 Automated tests use a fixed clock and make no model requests.
 
 - All 36 rows cover the primary route, unavailability, and quality failure.
+- A fictional third provider works as a fallback and as an independent reviewer without core changes.
 - Property tests confirm that no input can produce a forbidden model, effort, speed, or fourth attempt.
 - Catalog tests cover shortened lists, unknown IDs, missing effort, and stale versions.
 - Fixture tests cover every T3 error and task status in the pinned contract.
 - Concurrency tests confirm that two simultaneous requests can't reserve the same writer slot.
-- Failure tests cover an unwritable state directory, invalid policy, and missing attestation.
+- Failure tests cover an unwritable state directory, invalid policy, and a missing or expired attestation.
 
 Live checks use a test project after the user confirms billing for both instances:
 
 1. Confirm that all seven policy models and their effort levels appear in the live catalog.
 2. Run one read-only task in each provider direction. Compare the requested and executed models.
 3. Confirm that the child receives only the brief, and that repeating a request creates no second child.
-4. Run the CLI from both providers in each permission mode used in practice.
+4. Run the CLI from both providers in each permission mode used in practice. Confirm that the T3 shell finds `relay` and Node 24.
 5. Let a wait time out, then cancel the child and confirm that it stays stopped.
 
 ## Delivery order
@@ -271,8 +306,3 @@ The core, policy, slots, and decision format remain the same. The supervisor add
 | T3 Workflows | Experimental, and intended for repeatable processes instead of ordinary chat delegation |
 | Managed launches first | Gives stronger control, but moves work out of the normal chat and requires recovery logic immediately |
 | Custom frontend or T3 fork | Excluded from the MVP and expensive to maintain |
-
-## Decisions for review
-
-1. **Implementation stack.** Recommendation: TypeScript on Node 24.
-2. **Attestation lifetime.** Recommendation: 30 days, with immediate invalidation when the account or billing settings change.

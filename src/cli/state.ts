@@ -39,7 +39,8 @@ const schema = `
   ) STRICT;
   CREATE TABLE IF NOT EXISTS slots (
     decision_id TEXT PRIMARY KEY REFERENCES decisions(id), checkout_id TEXT NOT NULL,
-    checkout_path TEXT NOT NULL, writer INTEGER NOT NULL, outside_git INTEGER NOT NULL
+    checkout_path TEXT NOT NULL, writer INTEGER NOT NULL, outside_git INTEGER NOT NULL,
+    shared INTEGER NOT NULL DEFAULT 1 CHECK (shared IN (0, 1))
   ) STRICT;
   CREATE UNIQUE INDEX IF NOT EXISTS shared_writer ON slots(checkout_id) WHERE writer = 1;
   CREATE UNIQUE INDEX IF NOT EXISTS outside_git_child ON slots(checkout_id) WHERE outside_git = 1;
@@ -115,9 +116,10 @@ export class State {
   }
 
   recordDecision({ id, checkout, category, now, reservation, decision, request, fingerprint }: DecisionRecord): Decision {
-    const writer = reservation?.access === "write" && reservation.isolation === "shared";
+    const shared = reservation?.isolation === "shared";
+    const writer = shared && reservation?.access === "write";
     if (decision.action === "delegate") {
-      const denied = !reservation ? "slot_required" : this.#slotConflict(checkout, writer, reservation.maxChildren);
+      const denied = !reservation ? "slot_required" : this.#slotConflict(checkout, reservation);
       if (denied) decision = { action: "stop", reasons: [denied], excluded: [] };
     }
     if (decision.action === "delegate" && needsFingerprint(checkout, reservation) && !fingerprint) {
@@ -126,8 +128,8 @@ export class State {
     this.#db.prepare("INSERT INTO decisions VALUES (?, ?, ?, ?, ?)")
       .run(id, checkout.id, category, now, JSON.stringify(decision));
     if (decision.action === "delegate") {
-      this.#db.prepare("INSERT INTO slots VALUES (?, ?, ?, ?, ?)")
-        .run(id, checkout.id, checkout.path, Number(writer), Number(!checkout.git));
+      this.#db.prepare("INSERT INTO slots VALUES (?, ?, ?, ?, ?, ?)")
+        .run(id, checkout.id, checkout.path, Number(writer), Number(!checkout.git), Number(shared));
       if (request && decision.route) {
         this.#db.prepare("INSERT INTO lifecycles VALUES (?, ?)").run(id, JSON.stringify({
           phase: "offered", route: decision.route, attempt: 1, sequence: 0,
@@ -138,9 +140,7 @@ export class State {
     return decision;
   }
 
-  #slotConflict(checkout: Checkout, writer: boolean, maxChildren: number): string | undefined {
-    const count = this.#db.prepare("SELECT count(*) AS total FROM slots").get()?.total as number;
-    if (count >= Math.min(maxChildren, 2)) return "child_limit";
+  #slotConflict(checkout: Checkout, { access, isolation, maxChildren }: Reservation): string | undefined {
     if (!checkout.git) {
       const occupied = this.#db.prepare("SELECT checkout_path FROM slots WHERE outside_git = 1").all();
       if (occupied.some(({ checkout_path }) => {
@@ -148,9 +148,14 @@ export class State {
         return containsPath(path, checkout.path) || containsPath(checkout.path, path);
       })) return "outside_git_child_limit";
     }
-    const occupied = this.#db.prepare("SELECT writer FROM slots WHERE checkout_id = ? AND writer = 1").get(checkout.id);
-    if (occupied && writer) return "checkout_writer_limit";
-    return undefined;
+    if (checkout.git && isolation === "shared") {
+      const occupied = this.#db.prepare(
+        "SELECT 1 FROM slots WHERE checkout_id = ? AND shared = 1 AND (? = 1 OR writer = 1) LIMIT 1",
+      ).get(checkout.id, Number(access === "write"));
+      if (occupied) return "checkout_in_use";
+    }
+    const count = this.#db.prepare("SELECT count(*) AS total FROM slots").get()?.total as number;
+    return count >= Math.min(maxChildren, 2) ? "child_limit" : undefined;
   }
 
   recordAttempt(id: string, sequence: number, kind: "started" | "rejected", route: ResolvedRoute): void {
@@ -239,6 +244,9 @@ export function withState<T>(directory: string, run: (state: State) => T): T {
     try {
       db.exec("PRAGMA secure_delete = ON; BEGIN IMMEDIATE");
       db.exec(schema);
+      if (!db.prepare("PRAGMA table_info(slots)").all().some(({ name }) => name === "shared")) {
+        db.exec("ALTER TABLE slots ADD COLUMN shared INTEGER NOT NULL DEFAULT 1 CHECK (shared IN (0, 1))");
+      }
       const result = run(new State(db));
       db.exec("COMMIT");
       return result;

@@ -1,0 +1,199 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { parseArgs } from "node:util";
+import { z } from "zod";
+import { nextAttempt } from "../core/attempts.ts";
+import { applyBillingGate, type HostConfig } from "../core/billing.ts";
+import { inspectCandidates, type RouteContext } from "../core/route.ts";
+import { requestSchema, type Decision, type ResolvedRoute } from "../core/types.ts";
+import { resolveCheckout } from "./checkout.ts";
+import { fingerprintCheckout } from "./git-fingerprint.ts";
+import { readHostConfig } from "./host-config.ts";
+import { readPolicy } from "./policy-file.ts";
+import { asDryRun, readCatalog } from "./route.ts";
+import { defaultStateDirectory, requestHash, withState, type Lifecycle, type State } from "./state.ts";
+import { commandFailure, decisionId, printResult, stateDirectoryOption } from "./status.ts";
+
+const base = {
+  sequence: z.int().positive(),
+  attempt: z.int().positive(),
+};
+const retry = { ...base, request: requestSchema };
+const expiry = z.int().positive();
+const reportSchema = z.union([
+  z.strictObject({ ...base, kind: z.enum(["started", "in_progress", "approval_required", "wait_timeout",
+    "passed", "cancelled", "unknown", "model_mismatch", "permission_denied", "invalid_request"]) }),
+  z.strictObject({ ...retry, kind: z.enum(["quality_failure", "catalog_refreshed"]) }),
+  z.strictObject({ ...retry, kind: z.literal("dispatch_rejected"), cause: z.literal("model_unavailable") }),
+  z.strictObject({ ...retry, kind: z.literal("dispatch_rejected"), cause: z.literal("provider_unavailable"), until: expiry }),
+  z.strictObject({ ...retry, kind: z.literal("unavailable"), cause: z.enum(["provider_unavailable", "quota_exhausted"]),
+    stopped: z.literal(true), until: expiry }),
+]);
+
+type Report = z.infer<typeof reportSchema>;
+type Result = { action: string; reason: string; attempt?: number; route?: ResolvedRoute; reasons?: string[] };
+type Context = Omit<RouteContext, "availability"> & { hosts: HostConfig };
+
+const stop = (reason: string): Result => ({ action: "stop", reason });
+
+function ordered(lifecycle: Lifecycle, kind: Report["kind"]): boolean {
+  switch (lifecycle.phase) {
+    case "offered":
+      return ["started", "dispatch_rejected", "invalid_request", "permission_denied", "cancelled"].includes(kind);
+    case "running":
+      return !["started", "dispatch_rejected", "invalid_request", "catalog_refreshed"].includes(kind);
+    case "refresh":
+      return kind === "catalog_refreshed";
+    case "held":
+      return kind === "cancelled" || kind === "model_mismatch"
+        || (lifecycle.hold === "unknown" && ["unavailable", "passed", "quality_failure", "permission_denied"].includes(kind));
+    default:
+      return false;
+  }
+}
+
+function checkoutCheck(lifecycle: Lifecycle, path: string): string | undefined {
+  if (!lifecycle.fingerprint) return undefined;
+  try {
+    const after = fingerprintCheckout(path);
+    if (!after) return "fingerprint_unavailable";
+    if (JSON.stringify(after) !== JSON.stringify(lifecycle.fingerprint)) return "checkout_changed";
+  } catch {
+    return "fingerprint_unavailable";
+  }
+  return undefined;
+}
+
+function offer(lifecycle: Lifecycle, route: ResolvedRoute, reason: string, context: Context): Result {
+  lifecycle.phase = "offered";
+  lifecycle.route = route;
+  lifecycle.pending = undefined;
+  lifecycle.attempt++;
+  const decision: Decision = { action: "delegate", route, reasons: [reason], excluded: [] };
+  const display = asDryRun(applyBillingGate(decision, context.hosts, context.now));
+  return { action: display.action, reason, reasons: display.reasons, attempt: lifecycle.attempt, route };
+}
+
+function refresh(lifecycle: Lifecycle, pending: NonNullable<Lifecycle["pending"]>, reason: string): Result {
+  lifecycle.phase = "refresh";
+  lifecycle.pending = pending;
+  return { action: "refresh_catalog", reason, attempt: lifecycle.attempt };
+}
+
+function retryRoute(state: State, id: string, lifecycle: Lifecycle,
+  outcome: NonNullable<Lifecycle["pending"]>, context: Context): Result {
+  const inputs = { ...context, availability: { disabledUntil: state.disabledUntil(context.now) } };
+  if (outcome === "invalid_request") {
+    const previous = lifecycle.route;
+    const { routes, refresh: reason } = inspectCandidates(inputs, [previous]);
+    if (reason) return refresh(lifecycle, outcome, reason);
+    const route = routes.find(({ model, instance, provider }) =>
+      model === previous.model && instance === previous.instance && provider === previous.provider);
+    if (route) return offer(lifecycle, route, "catalog_refreshed", context);
+    lifecycle.phase = "closed";
+    return stop("original_route_unavailable");
+  }
+  const next = nextAttempt(inputs, state.attempts(id, "started"), { kind: outcome }, state.attempts(id, "rejected"));
+  if (next.route) return offer(lifecycle, next.route, next.reason, context);
+  if (next.action === "refresh_catalog") return refresh(lifecycle, outcome, next.reason);
+  lifecycle.phase = "closed";
+  return stop(next.reason);
+}
+
+function transition(state: State, id: string, lifecycle: Lifecycle, report: Report, path: string, context?: Context): Result {
+  const { kind } = report;
+  if (kind === "started") {
+    state.recordAttempt(id, report.sequence, "started", lifecycle.route);
+    lifecycle.phase = "running";
+    return { action: "wait", reason: kind, attempt: lifecycle.attempt };
+  }
+  if (kind === "in_progress" || kind === "wait_timeout" || kind === "approval_required") {
+    return { action: "wait", reason: kind, attempt: lifecycle.attempt };
+  }
+  if (kind === "unknown" || (kind === "permission_denied" && lifecycle.phase !== "offered")) {
+    lifecycle.phase = "held";
+    lifecycle.hold = kind;
+    return stop(kind);
+  }
+  if (kind === "invalid_request") return refresh(lifecycle, kind, kind);
+  if (kind === "dispatch_rejected") state.recordAttempt(id, report.sequence, "rejected", lifecycle.route);
+  if ("until" in report) state.disableProvider(lifecycle.route.provider, report.until);
+
+  if (["passed", "quality_failure", "unavailable", "model_mismatch", "cancelled"].includes(kind)
+      && lifecycle.phase !== "offered") {
+    const issue = checkoutCheck(lifecycle, path);
+    if (issue) {
+      lifecycle.phase = "closed";
+      return stop(issue);
+    }
+  }
+
+  if (context) {
+    if (kind === "catalog_refreshed" && lifecycle.pending) return retryRoute(state, id, lifecycle, lifecycle.pending, context);
+    if (kind === "dispatch_rejected" || kind === "unavailable" || kind === "quality_failure") {
+      return retryRoute(state, id, lifecycle, kind, context);
+    }
+  }
+  lifecycle.phase = "closed";
+  return kind === "passed" ? { action: "close", reason: kind } : stop(kind);
+}
+
+function processReport(state: State, id: string, report: Report, loadContext: (request: Context["request"]) => Context) {
+  const lifecycle = state.lifecycle(id);
+  if (!lifecycle) return stop("decision_not_active");
+  const digest = createHash("sha256").update(JSON.stringify(report)).digest("hex");
+  const previous = state.report(id, report.sequence);
+  if (previous?.digest === digest) return { ...JSON.parse(previous.result) as Result, duplicate: true };
+  const slot = state.slot(id);
+  if (!slot || report.attempt !== lifecycle.attempt || report.sequence !== lifecycle.sequence + 1
+      || !ordered(lifecycle, report.kind)) return stop("report_out_of_order");
+  if ("until" in report && report.until <= Date.now()) return stop("invalid_disable_expiry");
+
+  let context: Context | undefined;
+  if ("request" in report) {
+    try {
+      const checkout = resolveCheckout(report.request.project);
+      if (checkout.id !== slot.checkoutId || requestHash(report.request, checkout.id) !== lifecycle.requestHash) {
+        return stop("report_context_mismatch");
+      }
+      context = loadContext(report.request);
+      if (context.policy.version !== lifecycle.policyVersion) return stop("report_policy_changed");
+    } catch {
+      return stop("report_context_invalid");
+    }
+  }
+
+  const result = transition(state, id, lifecycle, report, slot.path, context);
+  state.saveReport(id, { ...lifecycle, sequence: report.sequence }, report.kind, digest, result);
+  return result;
+}
+
+export function runReport(args: string[]): number {
+  try {
+    const { values, positionals } = parseArgs({
+      args, options: { ...stateDirectoryOption, policy: { type: "string" }, catalog: { type: "string" } },
+      allowPositionals: true,
+    });
+    const [id] = positionals;
+    if (!id || positionals.length !== 1 || !decisionId.safeParse(id).success) {
+      return printResult(stop("invalid_arguments"));
+    }
+    let report;
+    try {
+      report = reportSchema.safeParse(JSON.parse(readFileSync(0, "utf8")));
+    } catch {
+      return printResult(stop("report_invalid"));
+    }
+    if (!report.success) return printResult(stop("report_invalid"));
+    const { policy, catalog } = values;
+    return printResult(withState(values["state-dir"] ?? defaultStateDirectory(), (state) =>
+      processReport(state, id, report.data, (request) => {
+        if (!policy || !catalog) throw new Error("Missing routing context");
+        return { request, now: Date.now(), policy: readPolicy(policy), catalog: readCatalog(catalog),
+          hosts: readHostConfig(join(dirname(policy), "hosts.toml")) };
+      })));
+  } catch (error) {
+    return commandFailure(error, "invalid_arguments");
+  }
+}

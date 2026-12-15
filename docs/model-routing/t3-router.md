@@ -181,7 +181,9 @@ A stored catalog avoids repeating this output for every task. Since the agent co
 
 ## Dispatch and outcomes
 
-The agent reports each transition with `relay report <decisionId>`. Relay returns the next permitted action.
+The agent reports each transition with `relay report <decisionId>` and a JSON object on stdin. Each active decision starts with attempt number 1. Submit `sequence: 1` for the first report and increment the sequence by one per accepted report. Include the current `attempt` on every report. A newly offered route advances the attempt number. Send `kind: "started"` after a launch is confirmed. A repeated report returns its recorded response with `duplicate: true`. Relay rejects reports for an earlier attempt or out-of-order sequence.
+
+Retry and catalog refresh reports carry the original routing `request` and take `--policy PATH --catalog PATH`. Use `dispatch_rejected` with `cause: "model_unavailable"` or `cause: "provider_unavailable"`. Confirmed provider unavailability needs an expiry in `until` as Unix milliseconds. For a started run with quota exhaustion or provider unavailability, report `unavailable` with `cause`, `stopped: true`, and `until`. Use `catalog_refreshed` after refreshing the catalog. A refresh consumes no attempt. Fallback and escalation recommendations still return `manual` with `dry_run` in this iteration.
 
 | Event | Response |
 |---|---|
@@ -204,7 +206,7 @@ A task gets at most three started attempts, including one fallback and one escal
 ## Checkout safety
 
 - **Slots.** Relay allows two concurrent children per user and one writer per checkout. Slots are reserved atomically when Relay returns `delegate`. Relay uses the real Git worktree root as the checkout identity. Nested directories and symlinks resolve to the same checkout, while linked worktrees have separate identities. Dry-run decisions are recorded without reserving a slot.
-- **Stale slots.** A writer slot never expires automatically. `relay status` shows it, and `relay release` clears it after the task is confirmed stopped.
+- **Stale slots.** A writer slot never expires automatically. `relay status` lists the decision ID, checkout hash, reservation time, and phase. Use `relay release <decisionId>` to clear the slot after confirming that the task stopped.
 - **Writers.** Use `shared` isolation unless the request asks for `worktree`. A shared writer holds its checkout slot, and the parent waits until the child finishes before editing. A worktree writer counts only toward the two-child limit.
 - **Reviewers.** Use `worktree` in a clean Git checkout. Otherwise use `shared`, and compare Git fingerprints before and after. The fingerprint covers HEAD, index entries, and the paths and contents of tracked and non-ignored untracked files. It records symlink targets without opening them. A changed fingerprint invalidates the read-only claim and is shown to the user. Relay never reverts the changes.
 - **Outside Git.** Allow one child at a time. Relay can't verify read-only behavior there and says so in the decision.
@@ -270,7 +272,7 @@ verified_on = 2026-12-15
 
 State lives in `relay.sqlite` under `~/.local/state/model-routing/`, accessed through the built-in Node SQLite module. Use `--state-dir PATH` to select an isolated directory. Relay returns `stop` if state is unwritable, corrupt, or locked beyond the SQLite busy timeout. Transactions handle concurrent commands and crash recovery. The database contains catalogs, slots, manual disables, quota snapshots, and a decision log. The log stores IDs, category, versions, route, reasons, timing, and check results. It excludes prompts, code, summaries, and credentials. A project path is stored as a hash in the log. Slot records keep the real path so the user can resolve conflicts.
 
-The core accepts normalized quota input. Snapshot loading starts when an adapter produces snapshots. In the first release, use `relay provider disable <provider> --until <time>` when a limit is reached.
+The core accepts normalized quota input. Snapshot loading starts when an adapter produces snapshots. In the first release, use `relay provider disable <provider> --until <time>` when a limit is reached. The command accepts an ISO 8601 timestamp with a time zone. `relay provider enable <provider>` clears the disable early.
 
 ## User-level instruction
 

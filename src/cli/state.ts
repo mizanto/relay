@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import { accessSync, constants, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Decision, ResolvedRoute } from "../core/types.ts";
+import type { Decision, Request, ResolvedRoute } from "../core/types.ts";
 import type { Checkout } from "./checkout.ts";
+import { fingerprintCheckout, type GitFingerprint } from "./git-fingerprint.ts";
 
 export function defaultStateDirectory(): string {
   return join(homedir(), ".local", "state", "model-routing");
@@ -46,15 +48,39 @@ const schema = `
     kind TEXT NOT NULL CHECK (kind IN ('started', 'rejected')), route TEXT NOT NULL,
     PRIMARY KEY (decision_id, sequence)
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS lifecycles (
+    decision_id TEXT PRIMARY KEY REFERENCES decisions(id), data TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS reports (
+    decision_id TEXT NOT NULL REFERENCES lifecycles(decision_id), sequence INTEGER NOT NULL,
+    kind TEXT NOT NULL, digest TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY (decision_id, sequence)
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS provider_disables (
     provider TEXT PRIMARY KEY, until INTEGER NOT NULL
   ) STRICT;
 `;
 
+export type Lifecycle = {
+  phase: "offered" | "running" | "refresh" | "held" | "closed" | "released";
+  route: ResolvedRoute;
+  attempt: number;
+  sequence: number;
+  requestHash: string;
+  policyVersion?: string;
+  fingerprint?: GitFingerprint;
+  pending?: "invalid_request" | "dispatch_rejected" | "unavailable" | "quality_failure";
+  hold?: "unknown" | "permission_denied";
+};
+
+export function requestHash(request: Request, checkoutId: string): string {
+  return createHash("sha256").update(JSON.stringify({ ...request, project: checkoutId })).digest("hex");
+}
+
 type Reservation = { access: "read" | "write"; isolation: "shared" | "worktree"; maxChildren: number };
 type DecisionRecord = {
   id: string; checkout: Checkout; category: string; now: number; decision: Decision;
   reservation?: Reservation;
+  request?: Request;
 };
 
 // State is used inside the synchronous BEGIN IMMEDIATE scope owned by withState.
@@ -65,17 +91,33 @@ export class State {
     this.#db = db;
   }
 
-  recordDecision({ id, checkout, category, now, reservation, decision }: DecisionRecord): Decision {
+  recordDecision({ id, checkout, category, now, reservation, decision, request }: DecisionRecord): Decision {
     const writer = reservation?.access === "write" && reservation.isolation === "shared";
     if (decision.action === "delegate") {
       const denied = !reservation ? "slot_required" : this.#slotConflict(checkout, writer, reservation.maxChildren);
       if (denied) decision = { action: "stop", reasons: [denied], excluded: [] };
+    }
+    let fingerprint: GitFingerprint | undefined;
+    if (decision.action === "delegate" && checkout.git && reservation?.access === "read"
+        && reservation.isolation === "shared") {
+      try {
+        fingerprint = fingerprintCheckout(checkout.path);
+        if (!fingerprint) throw new Error("Git checkout disappeared");
+      } catch {
+        decision = { action: "stop", reasons: ["fingerprint_unavailable"], excluded: [] };
+      }
     }
     this.#db.prepare("INSERT INTO decisions VALUES (?, ?, ?, ?, ?)")
       .run(id, checkout.id, category, now, JSON.stringify(decision));
     if (decision.action === "delegate") {
       this.#db.prepare("INSERT INTO slots VALUES (?, ?, ?, ?, ?)")
         .run(id, checkout.id, checkout.path, Number(writer), Number(!checkout.git));
+      if (request && decision.route) {
+        this.#db.prepare("INSERT INTO lifecycles VALUES (?, ?)").run(id, JSON.stringify({
+          phase: "offered", route: decision.route, attempt: 1, sequence: 0,
+          requestHash: requestHash(request, checkout.id), policyVersion: decision.policyVersion, fingerprint,
+        } satisfies Lifecycle));
+      }
     }
     return decision;
   }
@@ -93,6 +135,67 @@ export class State {
 
   recordAttempt(id: string, sequence: number, kind: "started" | "rejected", route: ResolvedRoute): void {
     this.#db.prepare("INSERT INTO attempts VALUES (?, ?, ?, ?)").run(id, sequence, kind, JSON.stringify(route));
+  }
+
+  attempts(id: string, kind: "started" | "rejected"): ResolvedRoute[] {
+    return this.#db.prepare("SELECT route FROM attempts WHERE decision_id = ? AND kind = ? ORDER BY sequence")
+      .all(id, kind).map(({ route }) => JSON.parse(route as string) as ResolvedRoute);
+  }
+
+  lifecycle(id: string): Lifecycle | undefined {
+    const row = this.#db.prepare("SELECT data FROM lifecycles WHERE decision_id = ?").get(id);
+    return row && JSON.parse(row.data as string) as Lifecycle;
+  }
+
+  slot(id: string): { checkoutId: string; path: string } | undefined {
+    return this.#db.prepare(
+      "SELECT checkout_id AS checkoutId, checkout_path AS path FROM slots WHERE decision_id = ?",
+    ).get(id) as { checkoutId: string; path: string } | undefined;
+  }
+
+  slots() {
+    return this.#db.prepare(`
+      SELECT s.decision_id AS decisionId, s.checkout_id AS checkoutId, s.writer,
+        s.outside_git AS outsideGit, d.created_at AS createdAt, l.data
+      FROM slots s JOIN decisions d ON d.id = s.decision_id
+      LEFT JOIN lifecycles l ON l.decision_id = s.decision_id ORDER BY d.created_at, d.id
+    `).all().map(({ data, writer, outsideGit, ...slot }) => ({
+      ...slot, writer: writer === 1, outsideGit: outsideGit === 1,
+      phase: data ? (JSON.parse(data as string) as Lifecycle).phase : "reserved",
+    }));
+  }
+
+  report(id: string, sequence: number): { digest: string; result: string } | undefined {
+    return this.#db.prepare("SELECT digest, result FROM reports WHERE decision_id = ? AND sequence = ?")
+      .get(id, sequence) as { digest: string; result: string } | undefined;
+  }
+
+  saveReport(id: string, lifecycle: Lifecycle, kind: string, digest: string, result: object): void {
+    this.#db.prepare("INSERT INTO reports VALUES (?, ?, ?, ?, ?)")
+      .run(id, lifecycle.sequence, kind, digest, JSON.stringify(result));
+    this.#saveLifecycle(id, lifecycle);
+    if (lifecycle.phase === "closed") this.#deleteSlot(id);
+  }
+
+  release(id: string): boolean {
+    const lifecycle = this.lifecycle(id);
+    if (lifecycle && lifecycle.phase !== "closed") {
+      this.#saveLifecycle(id, { ...lifecycle, phase: "released" });
+    }
+    const removed = this.#deleteSlot(id);
+    return removed || lifecycle !== undefined;
+  }
+
+  #saveLifecycle(id: string, lifecycle: Lifecycle): void {
+    this.#db.prepare("UPDATE lifecycles SET data = ? WHERE decision_id = ?").run(JSON.stringify(lifecycle), id);
+  }
+
+  #deleteSlot(id: string): boolean {
+    return this.#db.prepare("DELETE FROM slots WHERE decision_id = ?").run(id).changes !== 0;
+  }
+
+  enableProvider(provider: string): void {
+    this.#db.prepare("DELETE FROM provider_disables WHERE provider = ?").run(provider);
   }
 
   disabledUntil(now: number): Record<string, number> {
@@ -114,7 +217,7 @@ export function withState<T>(directory: string, run: (state: State) => T): T {
       timeout: 1000, enableForeignKeyConstraints: true,
     });
     try {
-      db.exec("BEGIN IMMEDIATE");
+      db.exec("PRAGMA secure_delete = ON; BEGIN IMMEDIATE");
       db.exec(schema);
       const result = run(new State(db));
       db.exec("COMMIT");

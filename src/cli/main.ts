@@ -1,16 +1,25 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { runProvider } from "./provider.ts";
+import { runReport } from "./report.ts";
+import { runStatus } from "./status.ts";
 import { runRoute } from "./route.ts";
 
 const args = process.argv.slice(2);
 
 if (args.length === 0 || (args.length === 1 && args[0] === "--help")) {
-  console.log("Usage: relay [--help | --version]\n       relay route [--json] --policy PATH --catalog PATH [--state-dir PATH]");
+  console.log("Usage: relay [--help | --version]\n       relay route [--json] --policy PATH --catalog PATH [--state-dir PATH]\n       relay report ID [--policy PATH --catalog PATH] [--state-dir PATH]\n       relay status [--state-dir PATH]\n       relay release ID [--state-dir PATH]\n       relay provider disable PROVIDER --until TIME [--state-dir PATH]\n       relay provider enable PROVIDER [--state-dir PATH]");
 } else if (args.length === 1 && args[0] === "--version") {
   const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   console.log(manifest.version);
 } else if (args[0] === "route") {
   process.exitCode = runRoute(args.slice(1));
+} else if (args[0] === "report") {
+  process.exitCode = runReport(args.slice(1));
+} else if (args[0] === "status" || args[0] === "release") {
+  process.exitCode = runStatus(args.slice(1), args[0] === "release");
+} else if (args[0] === "provider") {
+  process.exitCode = runProvider(args.slice(1));
 } else {
   console.error("Unknown arguments. Run relay --help for usage.");
   process.exitCode = 1;

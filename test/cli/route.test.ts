@@ -90,3 +90,21 @@ test("a malformed catalog fails without contaminating stdout", () => {
   assert.match(result.stderr, /Invalid catalog.*providers/);
   assert.equal(result.stdout, "");
 });
+
+test("dry runs preserve unverified catalog capabilities in JSON", () => {
+  const incomplete = join(cwd, "incomplete-catalog.json");
+  const snapshot = structuredClone(fixture);
+  const primary = snapshot.providers[0].models.find(({ model }: { model: string }) => model === "gpt-6.3-astra");
+  delete primary.tools;
+  delete primary.inputs;
+  writeFileSync(incomplete, JSON.stringify({ ...snapshot, observedAt: Date.now() }));
+
+  const result = run(JSON.stringify({ ...request, category: "complex_debugging", inputs: ["image"] }),
+    { policy, catalog: incomplete });
+  assert.equal(result.status, 0, result.stderr);
+  const decision = JSON.parse(result.stdout);
+  assert.equal(decision.action, "manual");
+  assert.equal(decision.route.role, "astra");
+  assert.deepEqual(decision.route.unverified, ["tools", "inputs"]);
+  assert.ok(decision.reasons.includes("dry_run"));
+});

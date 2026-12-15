@@ -18,7 +18,7 @@ function catalog(): Catalog {
       provider, instance: `${provider}-instance`, account: `${provider}-account`, coverage: "complete",
       models: Object.values(policy.roles).filter((role) => role.provider === provider).map((role) => ({
         model: role.model, efforts: ["low", "medium", "high"], tools: ["shell"],
-        inputs: [...role.inputs], standardSpeed: true, access: "subscription", quotaGroup: "overall",
+        inputs: ["text", "image"], standardSpeed: true, access: "subscription", quotaGroup: "overall",
       })),
     })),
   };
@@ -81,7 +81,7 @@ test("records every missing capability and rejects paid or nonstandard routes", 
   assert.deepEqual(result.excluded.map(({ reason }) => reason), [
     "paid_access", "standard_speed_unavailable", "effort_unavailable", "input_unavailable", "tool_unavailable",
   ]);
-  assert.equal(decide({ inputs: ["image"] }).route?.role, "sonnet");
+  assert.equal(decide({ inputs: ["image"] }).route?.role, "sol");
   assert.deepEqual(decide({}, catalog(), { disabledUntil: { openai: now + 1 } }).excluded,
     [{ role: "sol", reason: "provider_disabled" }]);
 });
@@ -132,4 +132,28 @@ test("honors a manual selection before size and category shortcuts but after dep
   const child = decide({ depth: 1, category: "another_task", manualSelection: true });
   assert.equal(child.action, "direct");
   assert.deepEqual(child.reasons, ["depth_limit"]);
+});
+
+test("uses image support confirmed by the catalog for review, debugging, and architecture", () => {
+  const snapshot = catalog();
+  const astra = snapshot.providers[0]!.models.find(({ model }) => model === "gpt-6.3-astra")!;
+  astra.inputs = ["image"];
+  for (const category of ["in_depth_review", "complex_debugging", "architecture"]) {
+    const result = decide({ category, inputs: ["image"] }, snapshot);
+    assert.equal(result.route?.role, "astra", category);
+    assert.equal(Object.hasOwn(result.route!, "unverified"), false);
+  }
+});
+
+test("marks only the required tools and inputs that the catalog leaves unknown", () => {
+  for (const fields of [["tools"], ["inputs"], ["tools", "inputs"]] as const) {
+    const snapshot = catalog();
+    const sol = snapshot.providers[0]!.models.find(({ model }) => model === "gpt-6.2-sol")!;
+    sol.inputs = ["image"];
+    for (const field of fields) Reflect.deleteProperty(sol, field);
+    assert.deepEqual(decide({ inputs: ["image"] }, snapshot).route?.unverified, fields);
+    const route = decide({ needs: [] }, snapshot).route;
+    assert.ok(route);
+    assert.equal(Object.hasOwn(route, "unverified"), false);
+  }
 });

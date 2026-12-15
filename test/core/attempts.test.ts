@@ -17,7 +17,7 @@ const base: RouteContext = {
     providers: Object.keys(policy.providers).map((provider) => ({
       provider, instance: provider, coverage: "complete",
       models: Object.values(policy.roles).filter((role) => role.provider === provider).map((role) => ({
-        model: role.model, efforts: ["low", "medium", "high"], tools: [], inputs: role.inputs,
+        model: role.model, efforts: ["low", "medium", "high"], tools: [], inputs: ["text"],
         standardSpeed: true, access: "subscription",
       })),
     })),
@@ -85,7 +85,7 @@ test("skips an unavailable or repeated escalation in favor of the next listed op
 test("a fictional provider can supply a fallback and an independent reviewer", () => {
   const context = structuredClone(base);
   context.policy.providers.example = {};
-  context.policy.roles.plume = { provider: "example", model: "plume-1", max_effort: "medium", inputs: ["text"] };
+  context.policy.roles.plume = { provider: "example", model: "plume-1", max_effort: "medium" };
   context.policy.tasks.routine_review!.fallback.push({ role: "plume", effort: "medium" });
   context.policy.tasks.routine_review!.escalation.push({ role: "plume", effort: "medium" });
   context.catalog!.providers.push({
@@ -102,4 +102,17 @@ test("a fictional provider can supply a fallback and an independent reviewer", (
   const result = nextAttempt(context, [independent], { kind: "quality_failure" });
   assert.equal(result.action, "escalate");
   assert.equal(result.route?.role, "plume");
+});
+
+test("recommends an escalation with unverified required capabilities", () => {
+  const context = structuredClone(base);
+  context.request.needs = ["shell"];
+  context.request.inputs = ["image"];
+  const astra = context.catalog!.providers[0]!.models.find(({ model }) => model === "gpt-6.3-astra")!;
+  Reflect.deleteProperty(astra, "tools");
+  Reflect.deleteProperty(astra, "inputs");
+  const primary = attempt(policy.tasks.routine_review!.primary, "primary");
+  const result = nextAttempt(context, [primary], { kind: "quality_failure" });
+  assert.equal(result.action, "escalate");
+  assert.deepEqual(result.route?.unverified, ["tools", "inputs"]);
 });

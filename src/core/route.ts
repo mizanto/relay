@@ -98,16 +98,20 @@ export function inspectCandidates(context: RouteContext, candidates: Candidate[]
     if (model.access === "paid") reject("paid_access");
     if (!model.standardSpeed) reject("standard_speed_unavailable");
     if (!model.efforts.includes(candidate.effort)) reject("effort_unavailable");
-    if ((request.inputs ?? []).some((input) => !role.inputs.includes(input) || !model.inputs.includes(input))) {
-      reject("input_unavailable");
-    }
-    if (request.needs.some((tool) => !model.tools.includes(tool))) reject("tool_unavailable");
+    const { inputs, tools } = model;
+    if (inputs && request.inputs?.some((input) => !inputs.includes(input))) reject("input_unavailable");
+    if (tools && request.needs.some((tool) => !tools.includes(tool))) reject("tool_unavailable");
     if (excluded.length > before) continue;
     if (quotaExhausted(availability, now, role.provider, provider.account, model.quotaGroup)) {
       reject("quota_exhausted");
       continue;
     }
-    routes.push({ ...candidate, provider: role.provider, instance: provider.instance, model: model.model });
+    const route: ResolvedRoute = { ...candidate, provider: role.provider, instance: provider.instance, model: model.model };
+    const unverified: NonNullable<ResolvedRoute["unverified"]> = [];
+    if (!tools && request.needs.length) unverified.push("tools");
+    if (!inputs && request.inputs?.length) unverified.push("inputs");
+    if (unverified.length) route.unverified = unverified;
+    routes.push(route);
   }
   return { routes, excluded };
 }

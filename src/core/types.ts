@@ -22,8 +22,8 @@ export type Request = z.infer<typeof requestSchema>;
 const modelSchema = z.strictObject({
   model: name,
   efforts: z.array(effortSchema),
-  tools: z.array(name),
-  inputs: z.array(name),
+  tools: z.array(name).optional(),
+  inputs: z.array(name).optional(),
   standardSpeed: z.boolean(),
   access: z.enum(["subscription", "paid", "unknown"]),
   quotaGroup: name.optional(),
@@ -70,6 +70,7 @@ export type ResolvedRoute = RouteSpec & {
   provider: string;
   instance: string;
   model: string;
+  unverified?: Array<"tools" | "inputs">;
 };
 
 export type Exclusion = { role: string; reason: string };

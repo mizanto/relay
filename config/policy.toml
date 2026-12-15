@@ -13,43 +13,36 @@ forbidden_models = ["fable", "claude-fable-5-2"]
 provider = "openai"
 model = "gpt-6-luna"
 max_effort = "high"
-inputs = ["text"]
 
 [roles.terra]
 provider = "openai"
 model = "gpt-6.1-terra"
 max_effort = "high"
-inputs = ["text", "image"]
 
 [roles.sol]
 provider = "openai"
 model = "gpt-6.2-sol"
 max_effort = "high"
-inputs = ["text"]
 
 [roles.astra]
 provider = "openai"
 model = "gpt-6.3-astra"
 max_effort = "medium"
-inputs = ["text"]
 
 [roles.haiku]
 provider = "anthropic"
 model = "claude-haiku-5-5"
 max_effort = "high"
-inputs = ["text"]
 
 [roles.sonnet]
 provider = "anthropic"
 model = "claude-sonnet-5-5"
 max_effort = "high"
-inputs = ["text", "image"]
 
 [roles.opus]
 provider = "anthropic"
 model = "claude-opus-5-5"
 max_effort = "high"
-inputs = ["text"]
 
 [tasks.find_files_and_symbols]
 row = 1

@@ -149,7 +149,7 @@ Use Node 24 and run `npm ci` and `npm run build` from the repository. The built 
 ./dist/cli/main.js route --policy config/policy.toml --catalog /path/to/catalog.json < request.json
 ```
 
-The catalog lists each provider's instance and models, including available efforts, tools, input formats, standard-speed support, and access type. The `observedAt` field uses Unix milliseconds. Catalog timestamps expire after 24 hours. [Synthetic catalog example](../../test/fixtures/catalog.json)
+The catalog lists each provider's instance and models, including available efforts, standard-speed support, and access type. The tool and input arrays may be omitted when the source provides no information. Empty arrays confirm that none are available. The `observedAt` field uses Unix milliseconds. Catalog timestamps expire after 24 hours. [Synthetic catalog example](../../test/fixtures/catalog.json)
 
 The command writes JSON decisions to stdout and errors to stderr. A proposed delegation becomes `manual` with the `dry_run` reason and a resolved model, instance, and effort. A missing catalog file returns `refresh_catalog` when the request needs catalog data. Invalid policy data produces a `stop` decision and a failing exit status. Invalid request or catalog data produce diagnostics with a failing exit status.
 
@@ -161,7 +161,7 @@ The core applies these steps in order and records a reason for every exclusion.
 2. Return `direct` when `depth` is greater than zero. Then, in order, return `manual` for an explicit user selection or `direct` for an unknown category or a small, low-risk task that requires no independence.
 3. Load the category row. Change a high-risk routine review (No. 22) to an in-depth review (No. 23).
 4. Build the candidate list from the primary route and the ordered fallbacks. When independence is required, exclude the author's provider.
-5. Return `refresh_catalog` if the catalog is missing or stale, or if a candidate may be hidden by a shortened list. Then exclude candidates that are outside the policy limits, manually disabled, absent from the catalog, or missing a required effort, tool, or input type.
+5. Return `refresh_catalog` if the catalog is missing or stale, or if a candidate may be hidden by a shortened list. Then exclude candidates that are outside the policy limits, manually disabled, absent from the catalog, or confirmed to lack a required effort, tool, or input type. For a required tool or input type whose catalog field is absent, keep the candidate and mark the resolved route with `unverified` containing `tools`, `inputs`, or both. This also applies to fallback and escalation routes.
 6. Apply quota signals. Exclude a provider with a confirmed exhausted window until its reset. An unknown quota leaves the primary route in place. Use the latest snapshot for the provider, account, and quota group, including signals shared across client instances. Snapshots expire after five minutes. A missing window leaves the other windows usable.
 7. If the caller already matches the selected route and independence isn't required, return `direct`.
 8. Check the project allowlist and billing. Return `manual` if the project is outside the allowlist or billing is unverified. For a shared writer, return `stop` if another writer holds its checkout slot.
@@ -236,19 +236,16 @@ forbidden_models = ["fable", "claude-fable-5-2"]
 provider = "openai"
 model = "gpt-6.2-sol"
 max_effort = "high"
-inputs = ["text"]
 
 [roles.astra]
 provider = "openai"
 model = "gpt-6.3-astra"
 max_effort = "medium"
-inputs = ["text"]
 
 [roles.sonnet]
 provider = "anthropic"
 model = "claude-sonnet-5-5"
 max_effort = "high"
-inputs = ["text", "image"]
 
 [tasks.implement_feature]
 row = 20

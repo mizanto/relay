@@ -33,7 +33,7 @@ test("generated policies and outcomes never retry a forbidden or previously trie
         catalog: { observedAt: now, providers: Object.keys(policy.providers).map((provider) => ({
           provider, instance: provider, coverage: "complete",
           models: Object.values(policy.roles).filter((role) => role.provider === provider).map((role) => ({
-            model: role.model, efforts: ["low", "medium", "high"], tools: [], inputs: role.inputs,
+            model: role.model, efforts: ["low", "medium", "high"], tools: [], inputs: ["text"],
             standardSpeed: true, access: "subscription",
           })),
         })) },

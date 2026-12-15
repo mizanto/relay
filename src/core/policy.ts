@@ -22,7 +22,6 @@ const policySchema = z.strictObject({
     provider: id,
     model: name,
     max_effort: effortSchema,
-    inputs: z.array(id).min(1),
   })),
   tasks: z.record(id, z.strictObject({
     row: z.int().positive(),

@@ -70,7 +70,8 @@
             "shell"
           ],
           "inputs": [
-            "text"
+            "text",
+            "image"
           ],
           "standardSpeed": true,
           "access": "subscription",

@@ -182,16 +182,60 @@ function transition(state: State, id: string, lifecycle: Lifecycle, report: Repo
   return kind === "passed" ? { action: "close", reason: kind } : stop(kind);
 }
 
+type Replayed = Result & { duplicate: true };
+
+/**
+ * A repeated report returns its stored answer and changes nothing. A stored `delegate` is different, because it
+ * grants a launch. It is repeated only while the same attempt is still offered with its slot, and only after the
+ * allowlist, billing, catalog, and provider disables pass again. Otherwise it becomes a stop or a manual answer
+ * without dispatch arguments. A manual answer keeps the slot, because the launch may have happened already.
+ */
+function replay(state: State, id: string, stored: Result, report: Report, loadContext: Loader): Replayed {
+  if (stored.action !== "delegate") return { ...stored, duplicate: true };
+  const inactive = (reason: string): Replayed => ({ ...stop(reason), duplicate: true });
+  const hold = (reason: string): Replayed => ({ action: "manual", reason, duplicate: true });
+  const lifecycle = state.lifecycle(id);
+  const slot = state.slot(id);
+  if (!lifecycle || !slot || lifecycle.phase === "closed" || lifecycle.phase === "released") return inactive("decision_not_active");
+  if (lifecycle.attempt !== stored.attempt || lifecycle.phase === "running") return inactive("attempt_already_started");
+  if (lifecycle.phase !== "offered") return inactive("decision_not_active");
+  if (!("request" in report) || !stored.route || !stored.dispatch) return hold("report_context_invalid");
+  try {
+    const checkout = resolveCheckout(report.request.project);
+    if (checkout.id !== slot.checkoutId) return hold("report_context_mismatch");
+    const now = Date.now();
+    const context = { ...loadContext(report.request, checkout, state), now };
+    if (context.policy.version !== lifecycle.policyVersion) return hold("report_policy_changed");
+    const inputs = { ...context, availability: { disabledUntil: state.disabledUntil(now) } };
+    const { routes, excluded, refresh: refreshReason } = inspectCandidates(inputs, [stored.route]);
+    if (refreshReason) return hold(refreshReason);
+    const route = routes.find(({ model, instance, provider }) => model === stored.route!.model
+      && instance === stored.route!.instance && provider === stored.route!.provider);
+    if (!route) return hold(excluded[0]?.reason ?? "route_unavailable");
+    const gated = gateDelegation({ decision: { action: "delegate", route, reasons: stored.reasons ?? [], excluded: [] },
+      hosts: context.hosts, checkout, request: context.request, catalog: context.catalog, decisionId: id,
+      attempt: lifecycle.attempt, isolation: slot.isolation, now });
+    if (gated.decision.action !== "delegate") return hold(gated.decision.reasons.at(-1) ?? "route_unavailable");
+    if (JSON.stringify(gated.dispatch) !== JSON.stringify(stored.dispatch)) return hold("dispatch_changed");
+  } catch {
+    return hold("report_context_invalid");
+  }
+  return { ...stored, duplicate: true };
+}
+
 type ReportSnapshot = {
   lifecycle: Lifecycle;
   slot: NonNullable<ReturnType<State["slot"]>>;
 };
 
-function reportSnapshot(state: State, id: string, report: Report, digest: string): ReportSnapshot | (Result & { duplicate?: true }) {
+type Loader = (request: Context["request"], checkout: Checkout, state?: State) => Omit<Context, "now">;
+
+function reportSnapshot(state: State, id: string, report: Report, digest: string,
+  loadContext: Loader): ReportSnapshot | (Result & { duplicate?: true }) {
   const lifecycle = state.lifecycle(id);
   if (!lifecycle) return stop("decision_not_active");
   const previous = state.report(id, report.sequence);
-  if (previous?.digest === digest) return { ...JSON.parse(previous.result) as Result, duplicate: true };
+  if (previous?.digest === digest) return replay(state, id, JSON.parse(previous.result) as Result, report, loadContext);
   const slot = state.slot(id);
   if (!slot || report.attempt !== lifecycle.attempt || report.sequence !== lifecycle.sequence + 1
       || !ordered(lifecycle, report.kind)) return stop("report_out_of_order");
@@ -200,11 +244,10 @@ function reportSnapshot(state: State, id: string, report: Report, digest: string
 
 type Extra = { executed?: string | null; reason?: string };
 
-function processReport(directory: string, id: string, report: Report,
-  loadContext: (request: Context["request"], checkout: Checkout, state?: State) => Omit<Context, "now">, extra: Extra = {}) {
+function processReport(directory: string, id: string, report: Report, loadContext: Loader, extra: Extra = {}) {
   const digest = createHash("sha256")
     .update(JSON.stringify(extra.executed === undefined && !extra.reason ? report : { report, extra })).digest("hex");
-  const snapshot = withState(directory, (state) => reportSnapshot(state, id, report, digest));
+  const snapshot = withState(directory, (state) => reportSnapshot(state, id, report, digest, loadContext));
   if (!("lifecycle" in snapshot)) return snapshot;
 
   let context: Omit<Context, "now"> | undefined;
@@ -226,7 +269,7 @@ function processReport(directory: string, id: string, report: Report,
     ? checkoutCheck(snapshot.lifecycle, snapshot.slot.path) : undefined;
 
   return withState(directory, (state) => {
-    const current = reportSnapshot(state, id, report, digest);
+    const current = reportSnapshot(state, id, report, digest, loadContext);
     if (!("lifecycle" in current)) return current;
     const { lifecycle, slot } = current;
     if (lifecycle.phase !== snapshot.lifecycle.phase || lifecycle.attempt !== snapshot.lifecycle.attempt

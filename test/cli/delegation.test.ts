@@ -360,3 +360,86 @@ test("the example hosts file and an unreadable allowlist entry are shown by rela
 
 
 });
+
+// A repeated report must not grant a launch again unless the decision is still offered and still allowed.
+function offeredFallback(t: TestContext) {
+  const f = fixture(t);
+  const { decisionId: id } = f.route();
+  f.report(id, 1, 1, "started");
+  const fields = { request: f.write };
+  const first = f.report(id, 2, 1, "quality_failure", fields);
+  assert.equal(first.action, "delegate");
+  const again = () => f.report(id, 2, 1, "quality_failure", fields);
+  const dump = () => JSON.stringify([f.sql("SELECT group_concat(data) AS v FROM lifecycles"),
+    f.sql("SELECT group_concat(decision_id) AS v FROM slots"), f.sql("SELECT count(*) AS v FROM reports"),
+    f.sql("SELECT count(*) AS v FROM attempts")]);
+  return { f, id, first, again, dump };
+}
+
+test("a repeated report right after the offer returns the same dispatch", (t) => {
+  const { first, again, dump } = offeredFallback(t);
+  const before = dump();
+  assert.deepEqual(again(), { ...first, duplicate: true });
+  assert.equal(dump(), before);
+});
+
+test("a repeated offer after the slot was released is not active", (t) => {
+  const { f, id, again, dump } = offeredFallback(t);
+  assert.equal(f.cli(["release", id]).action, "released");
+  const before = dump();
+  assert.deepEqual(again(), { action: "stop", reason: "decision_not_active", duplicate: true });
+  assert.equal(dump(), before);
+});
+
+test("a repeated offer cannot reuse a checkout that another writer has taken", (t) => {
+  const { f, id, again } = offeredFallback(t);
+  assert.equal(f.cli(["release", id]).action, "released");
+  const other = f.route();
+  assert.equal(other.action, "delegate");
+  assert.deepEqual(again(), { action: "stop", reason: "decision_not_active", duplicate: true });
+  assert.equal(f.slots(), 1);
+  assert.equal(f.sql("SELECT decision_id AS v FROM slots").v, other.decisionId);
+});
+
+test("a repeated offer after the attempt started or the decision closed returns a stop", (t) => {
+  const { f, id, again } = offeredFallback(t);
+  assert.equal(f.report(id, 3, 2, "started").action, "wait");
+  assert.deepEqual(again(), { action: "stop", reason: "attempt_already_started", duplicate: true });
+  assert.equal(f.slots(), 1);
+  assert.equal(f.report(id, 4, 2, "passed").action, "close");
+  assert.deepEqual(again(), { action: "stop", reason: "decision_not_active", duplicate: true });
+});
+
+for (const [name, change, reason] of [
+  ["the project leaves the allowlist", (f: Fixture) => f.setHosts({ allowed: [] }), "project_not_allowed"],
+  ["billing expires", (f: Fixture) => f.setHosts({ allowed: [f.repo], verified: day(-40) }), "billing_unconfirmed"],
+  ["the provider is disabled", (f: Fixture) => f.cli(["provider", "disable", "openai", "--until",
+    new Date(Date.now() + 3_600_000).toISOString(), "--policy", f.policy]), "provider_disabled"],
+  ["the catalog goes stale", (f: Fixture) => {
+    const db = new DatabaseSync(join(f.state, "relay.sqlite"));
+    const row = db.prepare("SELECT catalog FROM catalogs").get() as { catalog: string };
+    db.prepare("UPDATE catalogs SET catalog = ?").run(JSON.stringify({ ...JSON.parse(row.catalog), observedAt: Date.now() - 25 * 3_600_000 }));
+    db.close();
+  }, "catalog_stale"],
+] as const) {
+  test(`a repeated offer is manual without dispatch when ${name}, and keeps its slot`, (t) => {
+    const { f, again, dump } = offeredFallback(t);
+    change(f);
+    const before = dump();
+    const result = again();
+    assert.deepEqual([result.action, result.reason, result.duplicate], ["manual", reason, true]);
+    assert.equal(result.dispatch, undefined);
+    assert.equal(result.dispatchPreview, undefined);
+    assert.equal(f.slots(), 1);
+    assert.equal(dump(), before);
+  });
+}
+
+test("repeated wait, close, and stop reports are unchanged", (t) => {
+  const f = fixture(t);
+  const { decisionId: id } = f.route();
+  const started = f.report(id, 1, 1, "started");
+  const passed = f.report(id, 2, 1, "passed");
+  assert.deepEqual(f.report(id, 1, 1, "started"), { ...started, duplicate: true });
+  assert.deepEqual(f.report(id, 2, 1, "passed"), { ...passed, duplicate: true });
+});

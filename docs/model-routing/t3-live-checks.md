@@ -93,8 +93,8 @@ Fill this in after the live run. Don't include task text or account data.
 
 | Item | Result |
 |---|---|
-| T3, Codex, and Claude Code versions | |
-| Availability of the seven models and their efforts | |
-| Recommendations for the five requests | |
-| Schema differences from the pinned revision | |
-| User decision on whether the recommendations are reasonable | |
+| T3, Codex, and Claude Code versions | 0.1.16, 0.177.3, 2.1.332 |
+| Availability of the seven models and their efforts | All seven present with `low`, `medium`, and `high`. Coverage complete for both instances. Instances `codex` and `claudeAgent` |
+| Recommendations for the five requests | Luna Low, Sol Medium (shared), Sonnet Medium (independent review), Astra Medium, Terra Medium. All `manual` with `dry_run`. `unverified` lists `tools` or `inputs` as expected |
+| Schema differences from the pinned revision | None. Seven further drivers were excluded. Sonnet and Haiku have no speed option, so their dispatch has only the effort. The Anthropic instance ID is `claudeAgent` |
+| User decision on whether the recommendations are reasonable | Approved on 2026-12-15 |

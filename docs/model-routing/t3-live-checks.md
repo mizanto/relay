@@ -111,7 +111,7 @@ Run on 2026-12-15 with T3 0.1.16, Codex 0.177.4, and Claude Code 2.1.332, in a d
 | Repeated `delegate_task` with identical arguments | T3 returned the same task and thread IDs. The thread had one child, and Relay recorded one `started` attempt |
 | Wait timeout, then cancel | `t3_thread_wait` with a 10 s timeout returned `timedOut` while the child was running, and Relay answered `wait`. The slot was `running` during the wait. `task_cancel` returned `cancel_requested`, and `task_status` then showed `interrupted` with a result available and never `cancelled`. Five minutes later the status was unchanged, with one run and no pending runs. No child process was left, the worktree was clean, and Relay offered no fallback |
 | Write in a shared checkout | Terra Medium with `shared` isolation. A second write route during the run returned `stop` with `checkout_in_use` and reserved nothing. The slot was a writer in phase `running`. After completion, HEAD was unchanged, only the intended file was modified, and the diff was exactly one added line. The edit was left uncommitted. `passed` freed the slot |
-| Permission modes `auto-accept-edits` and `auto`, `relay check` and `relay status` only | **Incomplete.** Node 24 was available in every reported run. Of three reported runs, one passed every check including `state`, and two failed the `state` check with `state_unwritable`, so `relay status` also stopped with `state_unwritable`. No run reported a permission prompt or a refused command. Which provider and mode produced each result was not recorded, and a fourth run was not reported. The two failures indicate that at least one thread cannot write the state directory, which would block `route` and `report` there |
+| Permission modes `auto-accept-edits` and `auto`, `relay check` and `relay status` only | Node 24 was available in every run, and no run reported a permission prompt or a refused command. For the Anthropic instance (`claudeAgent`), both modes passed every check, including `state`. For Codex, both modes failed the `state` check with `state_unwritable`, and `relay status` stopped with the same reason. A repeat of Codex in `auto-accept-edits` was interrupted and wasn't rerun. In `full-access`, `route` and `report` worked for both providers in the first two checks |
 | Final state | `relay status` listed no occupied slots after each run, and the test repository was clean except for the intentional edit |
 
 ### Findings
@@ -121,7 +121,7 @@ Run on 2026-12-15 with T3 0.1.16, Codex 0.177.4, and Claude Code 2.1.332, in a d
 - **No isolation field.** T3 returns no isolation in its responses. The only evidence of a worktree is the child's working directory and its Git state.
 - **T3 adds Git state to the parent repository.** Each worktree child created a branch under `t3/` and checkpoint refs under `refs/t3/`. The worktrees stay on disk after the task finishes. The working tree and HEAD were unaffected.
 - **A hook can dirty the checkout.** A user-level code-navigation hook wrote cache files into the checkout, so the parent's clean-status check stopped the first thread, before Relay ran. Relay would also treat an untracked file as a dirty checkout and use a shared reader instead of a worktree. For the pilot, add the hook's directory to the project's local `.git/info/exclude`, or configure the hook to write outside the checkout. Don't change global Git settings for this.
-- **State write in some threads.** See the permission-mode row. The cause is unconfirmed, so it needs a rerun that records the provider and mode of each thread.
+- **Codex can't write the state directory in the narrow modes.** In `auto-accept-edits` and `auto`, T3 gives Codex a `workspaceWrite` sandbox with no extra writable folders (`codexRuntimeModeTurnDefaults` in T3's `CodexAdapter.ts`), and the state directory is outside the working folder. `route` and `report` can't run there, so Codex can't delegate in these modes. Claude has no such limit. Relay must not require `full-access` as the fix.
 
 ### Not verified
 
@@ -129,4 +129,5 @@ Run on 2026-12-15 with T3 0.1.16, Codex 0.177.4, and Claude Code 2.1.332, in a d
 - Whether a delegated task that is still waiting for approval can be cancelled the same way.
 - Fallback and escalation with a real provider outage. They are covered only by fixtures, because a safe live reproduction would need a real quota or outage.
 - The effort the child actually used.
-- Permission modes other than `auto-accept-edits` and `auto`, and the state-write result for each provider and mode.
+- Permission modes other than `auto-accept-edits`, `auto`, and `full-access`, and `approval-required`.
+- A Codex execution rule that lets the Relay command run outside the sandbox (see the follow-up in the plan).

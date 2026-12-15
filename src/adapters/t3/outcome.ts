@@ -76,6 +76,10 @@ export function normalizeT3Report(input: T3Report): Normalized {
   const done = (kind: string, fields: Record<string, unknown> = {}, reason?: string): Normalized =>
     ({ report: make(kind, fields), executed, ...(reason ? { reason } : {}) });
 
+  const unavailable = (): Normalized | undefined => input.cause && input.stopped && input.until && request
+    ? done("unavailable", { cause: input.cause, stopped: true, until: input.until, request })
+    : undefined;
+
   if (progress.has(status)) return done("in_progress");
   switch (status) {
     case "waiting":
@@ -87,14 +91,15 @@ export function normalizeT3Report(input: T3Report): Normalized {
       return done("check_required");
     case "failed":
       // Without a confirmed cause, the outcome stays unknown and the slot stays held.
-      if (input.cause && input.stopped && input.until && request) {
-        return done("unavailable", { cause: input.cause, stopped: true, until: input.until, request });
-      }
-      return done("unknown");
+      return unavailable() ?? done("unknown");
     case "cancelled":
       return done("cancelled");
     case "interrupted":
-      return done("unknown");
+      // T3 reports `interrupted` after `task_cancel`. Only the parent's `stopped` confirmation closes it:
+      // without a cause it is a cancellation, with a complete cause it is an unavailability, otherwise it stays held.
+      if (!input.stopped) return done("unknown");
+      if (!input.cause) return done("cancelled");
+      return unavailable() ?? done("unknown");
     default:
       return done("unknown", {}, "unknown_status");
   }

@@ -52,6 +52,22 @@ test("a failure without a confirmed cause is unknown", () => {
   }
 });
 
+test("an interrupted task is cancelled only when the parent confirms the stop", () => {
+  const interrupted = results.find(({ name }) => name === "interrupted")!.result;
+  assert.equal(kindOf({ kind: "t3_result", result: interrupted }), "unknown");
+  assert.equal(kindOf({ kind: "t3_result", result: interrupted, stopped: true }), "cancelled");
+  const confirmed = { cause: "quota_exhausted", stopped: true, until: Date.now() + 60_000, request };
+  assert.equal(kindOf({ kind: "t3_result", result: interrupted, ...confirmed }), "unavailable");
+  for (const missing of ["until", "request"] as const) {
+    const partial: Record<string, unknown> = { ...confirmed };
+    delete partial[missing];
+    assert.equal(kindOf({ kind: "t3_result", result: interrupted, ...partial }), "unknown", missing);
+  }
+  // A cause without the stop confirmation proves nothing.
+  const { stopped: _stopped, ...unstopped } = confirmed;
+  assert.equal(kindOf({ kind: "t3_result", result: interrupted, ...unstopped }), "unknown");
+});
+
 test("an unknown status is unknown and carries its own reason", () => {
   const normalized = normalizeT3Report(t3ReportSchema.parse({ sequence: 1, attempt: 1, kind: "t3_result",
     result: { status: "teleporting" } }));

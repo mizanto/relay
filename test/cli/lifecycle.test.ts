@@ -405,6 +405,49 @@ test("a failed task without a confirmed cause is held, and one with a cause fall
   assert.ok(confirmed.cli(["status"]).disabledUntil.openai > Date.now());
 });
 
+test("an interrupted task is held until the parent confirms the stop, then it closes without a fallback", (t) => {
+  const f = fixture(t);
+  f.report(1, 1, "started");
+  assert.deepEqual(f.report(2, 1, "t3_result", { result: t3("interrupted") }),
+    { action: "stop", reason: "unknown", observedModel: "confirmed" });
+  assert.equal(f.cli(["status"]).slots[0].phase, "held");
+  const refined = f.report(3, 1, "t3_result", { result: t3("interrupted"), stopped: true });
+  assert.deepEqual(refined, { action: "stop", reason: "cancelled", observedModel: "confirmed" });
+  assert.deepEqual(f.cli(["status"]).slots, []);
+  assert.equal(f.sql("SELECT count(*) AS total FROM attempts")?.total, 1);
+});
+
+test("a confirmed stop closes an interrupted task at once and frees the slot", (t) => {
+  const f = fixture(t);
+  f.report(1, 1, "started");
+  const closed = f.report(2, 1, "t3_result", { result: t3("interrupted"), stopped: true });
+  assert.equal(closed.action, "stop");
+  assert.equal(closed.reason, "cancelled");
+  assert.equal(closed.dispatch, undefined);
+  assert.deepEqual(f.cli(["status"]).slots, []);
+});
+
+test("an interrupted task with a confirmed cause disables the provider and falls back", (t) => {
+  const f = fixture(t);
+  f.report(1, 1, "started");
+  const fallback = f.report(2, 1, "t3_result", { result: t3("interrupted"), cause: "quota_exhausted", stopped: true,
+    until: Date.now() + 60_000, request: f.request });
+  assert.equal(fallback.route.source, "fallback");
+  assert.ok(f.cli(["status"]).disabledUntil.openai > Date.now());
+});
+
+test("an interrupted task with a cause but no expiry or request stays held", (t) => {
+  for (const partial of [{ request: undefined }, { until: undefined }] as const) {
+    const f = fixture(t);
+    f.report(1, 1, "started");
+    const fields = { result: t3("interrupted"), cause: "quota_exhausted", stopped: true,
+      until: Date.now() + 60_000, request: f.request, ...partial };
+    const result = f.report(2, 1, "t3_result", JSON.parse(JSON.stringify(fields)));
+    assert.deepEqual([result.action, result.reason], ["stop", "unknown"]);
+    assert.equal(f.cli(["status"]).slots[0].phase, "held");
+  }
+});
+
 test("an unknown T3 status holds the slot and stops", (t) => {
   const f = fixture(t);
   f.report(1, 1, "started");

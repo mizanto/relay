@@ -87,9 +87,10 @@ export function runRoute(args: string[]): number {
       printDecision({ action: "stop", reasons: ["checkout_unavailable"], excluded: [] }, id);
       return 0;
     }
+    let recommendation: Decision | undefined;
     try {
       const decision = withState(values["state-dir"] ?? defaultStateDirectory(), (state) => {
-        const recommendation = selectRoute({ policy, request, catalog, now,
+        recommendation = selectRoute({ policy, request, catalog, now,
           availability: { disabledUntil: state.disabledUntil(now) } });
         const gated = applyBillingGate(recommendation, hosts, now);
         const dryRun = recommendation.action === "delegate" ? asDryRun(gated) : gated;
@@ -99,7 +100,13 @@ export function runRoute(args: string[]): number {
       });
       printDecision(decision, id);
     } catch (error) {
-      printDecision({ action: "stop", reasons: [error instanceof StateError ? error.message : "state_unavailable"], excluded: [] }, id);
+      const local = recommendation ?? selectRoute({ policy, request, catalog, now });
+      if (local.action === "direct") {
+        printDecision({ ...local, reasons: [...local.reasons, "state_unavailable"] }, id);
+      } else {
+        const reason = error instanceof StateError ? error.message : "state_unavailable";
+        printDecision({ action: "stop", reasons: [reason], excluded: [] }, id);
+      }
     }
     return 0;
   } catch (error) {

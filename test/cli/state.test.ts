@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -35,12 +35,15 @@ test("symlinks and nested paths share a checkout, linked worktrees do not", (t) 
   assert.equal(resolveCheckout(dir).git, false);
 });
 
-test("route fails closed if state is unwritable, corrupt, or locked", (t) => {
+test("unwritable, corrupt, or locked state permits direct work and stops other decisions", (t) => {
   const dir = temporary(t);
   const entry = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
   const policy = fileURLToPath(new URL("../../config/policy.toml", import.meta.url));
-  const input = JSON.stringify({ category: "routine_review", size: "normal", risk: "low",
-    access: "write", needs: [], project: dir, depth: 0 });
+  const catalog = join(dir, "catalog.json");
+  const fixture = JSON.parse(readFileSync(new URL("../fixtures/catalog.json", import.meta.url), "utf8"));
+  writeFileSync(catalog, JSON.stringify({ ...fixture, observedAt: Date.now() }));
+  const request = { category: "routine_review", size: "normal", risk: "low",
+    access: "write", needs: [], project: dir, depth: 0 };
   const denied = join(dir, "denied");
   mkdirSync(denied, { mode: 0o500 });
   const corrupt = join(dir, "corrupt");
@@ -52,12 +55,20 @@ test("route fails closed if state is unwritable, corrupt, or locked", (t) => {
   db.exec("BEGIN EXCLUSIVE");
   try {
     for (const [stateDir, reason] of [[denied, "state_unwritable"], [corrupt, "state_corrupt"], [busy, "state_busy"]] as const) {
-      const result = spawnSync(process.execPath, [entry, "route", "--state-dir", stateDir,
-        "--policy", policy, "--catalog", join(dir, "missing")], { input, encoding: "utf8", timeout: 5000 });
-      assert.ifError(result.error);
-      const decision = JSON.parse(result.stdout);
+      const route = (size: string) => {
+        const result = spawnSync(process.execPath, [entry, "route", "--state-dir", stateDir,
+          "--policy", policy, "--catalog", catalog], {
+          input: JSON.stringify({ ...request, size }), encoding: "utf8", timeout: 5000,
+        });
+        assert.ifError(result.error);
+        return JSON.parse(result.stdout);
+      };
+      const decision = route("normal");
       assert.equal(decision.action, "stop");
       assert.deepEqual(decision.reasons, [reason]);
+      const direct = route("small");
+      assert.equal(direct.action, "direct");
+      assert.deepEqual(direct.reasons, ["small_low_risk", "state_unavailable"]);
     }
   } finally {
     db.close();

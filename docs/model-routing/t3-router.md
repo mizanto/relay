@@ -159,6 +159,8 @@ If no candidate remains, return `stop`. When an independent opinion was requeste
 
 Hard limits are validated when the policy loads and again for the final route. Fable, Astra above Medium, paid APIs, and nonstandard speed can't be enabled by a table row. Early redistribution by quota headroom stays off until a pair of models has been verified for that category.
 
+For a follow-up attempt, the core consumes normalized outcomes. A passing check closes the decision. An active task, approval request, or wait timeout leaves it pending. Confirmed unavailability permits the ordered fallback after the primary. A failed quality check permits the first eligible escalation. Cancellation, permission denial, and an unknown outcome stop the chain. Relay allows one fallback and one escalation within the three-attempt cap, and skips models already tried at the same or higher effort. A row marked for human review stops there once its escalation is used or no eligible escalation remains.
+
 ## Catalog
 
 The T3 adapter stores a catalog per host and project for 24 hours, together with the T3, Codex, and Claude Code versions. The agent obtains it through `orchestrator_capabilities` and imports only the instances and models named in the policy with `relay catalog import`.

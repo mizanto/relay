@@ -1,6 +1,6 @@
 # Simplify Relay and add OpenCode Go
 
-- **Status:** Approved on 2026-12-16. Iterations 1 and 2 are complete on `main`. Relay 0.2.0 is installed and Go is on for this repository. Task 2.4 is complete. Two of the three live Go runs in 3.1 are done. Iteration 5 was added later. Task 5.1 is complete on `main`. By the user's deliberate exception, task 5.3 is implemented on `feat/task-roles` before the 5.2 comparison; roles remain experimental
+- **Status:** Approved on 2026-12-16. Iterations 1 and 2 are complete on `main`. Relay 0.2.0 is installed and Go is on for this repository. Task 2.4 is complete. Task 3.1 is complete with accepted deviations. Iteration 5 was added later. Task 5.1 is complete on `main`. Task 5.3 is merged into `main`, but Relay 0.3.0 is not installed. Task 5.2 is open, and roles remain experimental
 - **Created:** 2026-12-16
 - **Baseline:** `main` at `66adaa8`. The installed Relay 0.1.0 is byte-identical to a build of this commit, and `npm run check` passes on it
 - **Branch:** `main`. The user chose to commit there directly from iteration 2 on. Iteration 1 was fast-forwarded from `refactor/relay-scope`. Pushing is a separate decision
@@ -198,7 +198,8 @@ Stop here if any answer is no. Iteration 1 stands alone, and no adapter is writt
 
 **Result:** evidence that Go runs the requested model inside the subscription, and a decision about using it.
 
-- [ ] **3.1 Run three Go children — user approval before the first launch**
+- [x] **3.1 Run three Go children — user approval before the first launch**
+  - Complete on 2026-12-16 with accepted deviations: parents were one Claude, one Codex, and two Flash instead of two Claude and one Codex; the local OpenCode database and Go request log were accepted instead of `confirmed`. The four runs are recorded in the [scorecard](../model-routing/t3-pilot.md#iteration-3-of-the-simplification-plan).
   - Files: `docs/model-routing/t3-live-checks.md`
   - Run `explore_codebase` (read, normal risk) three times on this repository: twice from Claude and once from Codex. Before and after each child, the user notes the balance and the three Go usage windows from the console.
   - Check that `observedModel` is `confirmed`, the checkout is unchanged, and one report closes the decision and frees the slot.
@@ -210,6 +211,8 @@ Stop here if any answer is no. Iteration 1 stands alone, and no adapter is writt
 - [ ] **3.2 Use row 12 for real work**
   - Files: `docs/model-routing/t3-pilot.md`
   - Change: Use Ember for the next ten real exploration tasks. For the first three, also run Terra Medium on the same question and commit. The parent checks cited files, lines, and missing callers against graft.
+  - Check criterion: fail a run if a main conclusion is wrong or the question is left unanswered; missed helper functions and minor inaccuracies are a pass with notes.
+  - Until a permission request has been verified, use only read and search tools, with no terminal.
   - Verify: Record the scorecard columns plus Go and Plus usage where it can be read. Mark unknown values as unknown.
 
 ## Gate 3: Expand, keep, or stop (user)
@@ -342,3 +345,4 @@ None block the start. Gate 2 still needs approval for each user-level change, an
 - 2026-12-16. Iteration 5 started from `f54e440` with the user away and a new limit of eight child tasks. The user made two deliberate exceptions to the plan: stage 2 runs on branch `feat/task-roles` from `main`, and task 5.3 starts before the 5.2 comparison. Task 5.1 ran as Sol Low (`gpt-6.2-sol`) and was confirmed by Relay. Its check passed and the 36-category decisions matched the baseline digest, including fallbacks and escalations with Go present and absent. Package version is 0.2.1; the policy and database schema are unchanged. The independent review ran as Sonnet Medium (`claude-sonnet-5-5`) and found no defects.
 - 2026-12-16. Task 5.3 ran on `feat/task-roles` as Sol Medium (`gpt-6.2-sol`) and was confirmed by Relay. Relay 0.3.0 adds experimental profiles for the seven task roles and policy version 2026-12-16.2. All 21 profile cells matched their category decisions, including fallbacks, escalation, high risk and independence; category requests kept the baseline digest. Invalid role requests reserve no slot. Roles remain experimental and await the 5.2 comparison. The independent review ran as Opus Medium (`claude-opus-5-5`) with high risk and independence from OpenAI, and found no defects.
 - 2026-12-16. The 5.3 branch review covered `fd8276c` and the commits after it through `73395c2`. It ran as Astra Medium (`gpt-6.3-astra`) on Codex through Relay with high risk and independence from Anthropic. `task_status` returned the executed model, the check passed, and Relay confirmed the model. Request validation and schema consistency passed, the merge preserved facts from both sides, and `AGENTS.md` no longer describes profiles. The review found one low-severity documentation issue: `docs/model-routing/policy.md` advertised profiles without a version qualification, although Relay 0.2.0 rejects them. The parent reproduced the issue and fixed it in `9fcda1d` by limiting profiles to Relay 0.3.0 and later. The reviewer did not modify files or run the full test suite.
+- 2026-12-16. Task 3.1 closed with accepted deviations: one Claude parent, one Codex parent, and two Flash parents instead of two Claude and one Codex, and the local OpenCode database and Go request log accepted instead of `confirmed`. All four children routed to Ember High, with `observedModel` unobserved because T3 returned `executedModel: null`. The Go log showed 183 requests, all on the Go product, with no model substitution; Ember cost $0.0197 and Flash $0.2034. The new criterion for 3.2 applies from there, and earlier ratings are unchanged. Tests for rejected quality-failure reports closed the gap Ember found. See the [scorecard](../model-routing/t3-pilot.md#iteration-3-of-the-simplification-plan).

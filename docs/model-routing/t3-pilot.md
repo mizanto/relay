@@ -37,6 +37,8 @@ The first 2.3 check found nine fixture failures after Ember entered the shipped 
 |---|---|---|---|---|---|---|---|---|---|---|
 | 3.1, run 1 | DeepSeek V4.1 Flash High in OpenCode | explore_codebase | Ember High | Ember High (`opencode-go/muse-ember-1.1`) | unobserved | yes, with one omission | 0 | route, t3_result | Expired Go key replaced before the run | 22s |
 | 3.1, run 2 | GPT-6.2 Sol Medium in Codex | explore_codebase | Ember High | Ember High (`opencode-go/muse-ember-1.1`) | unobserved | no, incomplete trace | Sol High offered, not launched | route, t3_result, cancelled | User committed unrelated documents before launch | 26s |
+| 3.1, run 3 | DeepSeek V4.1 Flash High in OpenCode | explore_codebase | Ember High | Ember High (`opencode-go/muse-ember-1.1`) | unobserved | no, old naming criterion | Sol High offered, declined | route, t3_result, cancelled | 0 | 36s |
+| 3.1, run 4 | Claude Sonnet Medium in Claude Code | explore_codebase | Ember High | Ember High (`opencode-go/muse-ember-1.1`) | unobserved | yes | 0 | route, t3_result | 0 | 15s |
 
 ### Run 1
 
@@ -52,13 +54,25 @@ The log values the run at $0.0181 of Go usage: $0.0035 for Ember and $0.0146 for
 
 ### Run 2
 
-The local OpenCode session shows Ember with variant `high` and only read and search tools. T3 again returned `executedModel: null`. The Go request log for this run has not been exported yet, so billing and helper requests are unchecked.
+The local OpenCode session shows Ember with variant `high` and only read and search tools. T3 again returned `executedModel: null`. The Go request log for 2026-12-16 17:00–20:14 UTC covers this run: 13 Ember requests costing $0.0053, all on the Go product, with no model substitution and Ember tokens matching the local session database.
 
 Both the parent and the child had full access again, so approval pauses remain untested. The parent found uncommitted documents, stopped, and continued after the user committed them. Relay took its fingerprint from the new commit and found no change when the result was reported.
 
 The parent failed the answer because it omitted calls that the task had asked for. A check outside the parent thread found every main conclusion correct: the answer is `direct` with `unknown_category`, the decision is stored without a slot, and neither `independentFrom` nor high risk changes it. One placement was wrong: `caller_matches` is checked in `selectRoute`, not in `inspectCandidates`.
 
-Run 1 passed with a comparable omission, so the two checks used different standards. Agree on one before task 3.2. The task told the parent not to launch an escalation but didn't say how to decline it, so the slot stayed occupied until a `cancelled` report for attempt 2 closed the decision.
+Run 1 passed with a comparable omission, so the two checks used different standards. The criterion for task 3.2 and later is: a check fails if a main conclusion is wrong or the question is left unanswered; missed helper functions and minor inaccuracies are a pass with notes. Past ratings stay unchanged. The task told the parent not to launch an escalation but didn't say how to decline it, so the slot stayed occupied until a `cancelled` report for attempt 2 closed the decision.
+
+### Run 3
+
+The parent was DeepSeek V4.1 Flash High in OpenCode with full access, and the child ran as Ember High in 36s. Both threads had full access rather than the planned mode. The decision closed, and Sol High was offered and declined through `cancelled`. The check failed because the criterion required naming every function while the answer was limited to 600 words. The main conclusions were correct. Two errors appeared: the fingerprint is stored only for reading, not for writing, and the statement about the slot when the gate refuses was contradictory. Ember found a gap that the tests added for rejected failure reports close. The parent and mode were not those planned.
+
+### Run 4
+
+The parent was Claude Sonnet Medium, with both threads in `auto`, and the child ran as Ember High in 15s. The check passed, and the decision closed with one report. There were 0 permission requests. Ember used only read and search tools. OpenCode set `ask` for `shell`, editing, and external folders, so passing a permission request remains unverified. In none of the four runs did Ember use a terminal.
+
+### Evidence and billing for runs 3 and 4
+
+In all four runs `observedModel` was `unobserved` because T3 returned `executedModel: null`. The local OpenCode database shows `opencode-go/muse-ember-1.1` with variant `high`. The Go request log for 2026-12-16 17:00–20:14 UTC lists 183 requests, all on the Go product, with no model substitution. Ember tokens match the local database. Ember made 8, 13, 13, and 8 requests across the four runs, costing $0.0035, $0.0053, $0.0079, and $0.0031. Ember totaled $0.0197, Flash $0.2034, and both together $0.2232. Five `gpt-6-luna` requests, one in each Flash session, were rejected with 403 and no charge; they were probably the title generator. Ember sessions had none. Two Flash requests ended with 429 after seven attempts. The user reported a balance of 0 with token purchase off; readings of the three windows before and after were not recorded. Accepted deviations: one Claude parent, one Codex parent, and two Flash parents instead of two Claude and one Codex; and the local OpenCode database and Go request log accepted instead of `confirmed`.
 
 ## Iteration 5 of the simplification plan
 

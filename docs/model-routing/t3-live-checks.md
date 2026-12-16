@@ -112,7 +112,11 @@ On 2026-12-16, after OpenCode was upgraded from 1.18.29 to 2.5.1, the OpenCode m
 | `opencode-go/deepseek-v4.1-flash` | `low`, `high`, `max` |
 | `opencode-go/kimi-k3.1-pro` | `low`, `high`, `max` |
 
-The Flash search also returned `opencode-go/deepseek-v4.1-flash-fast`. Relay imports only model IDs that match the policy exactly. The check covered catalog visibility. Live dispatch and billing verification remain pending. [Gate 1 record](../plans/2026-12-16-relay-simplification-and-opencode-go.md#gate-1-go-account-user)
+The Flash search also returned `opencode-go/deepseek-v4.1-flash-fast`. Relay imports only model IDs that match the policy exactly. The check covered catalog visibility. Live dispatch and billing results are recorded in the [task 3.1 summary](#live-go-check-task-31) and the [pilot scorecard](t3-pilot.md#iteration-3-of-the-simplification-plan). [Gate 1 record](../plans/2026-12-16-relay-simplification-and-opencode-go.md#gate-1-go-account-user)
+
+## Live Go check (task 3.1)
+
+Four Go child runs completed the live check. All routed to Ember High, but T3 returned `executedModel: null`, so `observedModel` stayed `unobserved`; the local OpenCode database and the Go request log were accepted as evidence. Parents were Claude Sonnet Medium once, Codex once, and DeepSeek V4.1 Flash twice, instead of two Claude parents and one Codex parent. One run used `auto` with no permission requests and read and search tools only; permission approval, terminal use, editing, and external folders remain unverified. The Go log showed 183 requests, all on the Go product, with no model substitution; Ember cost $0.0197 and Flash $0.2034. See the [scorecard](t3-pilot.md#iteration-3-of-the-simplification-plan) for the run results and the tests that closed the gap Ember found.
 
 ## Live delegation checks (iteration 4, task 4.3)
 

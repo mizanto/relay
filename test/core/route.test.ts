@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readPolicy } from "../../src/cli/policy-file.ts";
+import { nextAttempt } from "../../src/core/attempts.ts";
 import { selectRoute } from "../../src/core/route.ts";
 import { availabilitySchema, catalogSchema, type Availability, type Catalog, type Decision, type Request } from "../../src/core/types.ts";
 
@@ -178,4 +179,44 @@ test("marks only the required tools and inputs that the catalog leaves unknown",
     assert.ok(route);
     assert.equal(Object.hasOwn(route, "unverified"), false);
   }
+});
+
+
+test("Go changes only codebase exploration and preserves all incumbent routes", () => {
+  const previous = structuredClone(policy);
+  delete previous.providers["opencode-go"];
+  delete previous.roles.ember;
+  previous.tasks.explore_codebase!.primary = { role: "terra", effort: "medium" };
+  previous.tasks.explore_codebase!.fallback = [{ role: "sonnet", effort: "medium" }];
+  const withGo = catalog();
+  const withoutGo = { ...withGo, providers: withGo.providers.filter(({ provider }) => provider !== "opencode-go") };
+  for (const [category, task] of Object.entries(policy.tasks)) {
+    const taskRequest = { ...request, category };
+    const oldRoute = selectRoute({ policy: previous, request: taskRequest, catalog: withoutGo, now }).route;
+    const absentRoute = selectRoute({ policy, request: taskRequest, catalog: withoutGo, now }).route;
+    const presentRoute = selectRoute({ policy, request: taskRequest, catalog: withGo, now }).route;
+    assert.deepEqual({ ...absentRoute, source: undefined }, { ...oldRoute, source: undefined }, `row ${task.row} without Go`);
+    if (task.row === 12) {
+      assert.equal(presentRoute?.role, "ember");
+      assert.equal(presentRoute?.effort, "high");
+    } else {
+      assert.deepEqual(presentRoute, oldRoute, `row ${task.row} with Go`);
+    }
+  }
+});
+
+test("exploration falls back once on unavailability and escalates a failed check", () => {
+  const context = { policy, request: { ...request, category: "explore_codebase" }, catalog: catalog(), now };
+  const primary = selectRoute(context).route!;
+  assert.equal(primary.role, "ember");
+  const fallback = nextAttempt(context, [primary], { kind: "unavailable" });
+  assert.equal(fallback.action, "fallback");
+  assert.equal(fallback.route?.role, "terra");
+  assert.equal(fallback.route?.effort, "medium");
+  assert.deepEqual(nextAttempt(context, [primary, fallback.route!], { kind: "unavailable" }),
+    { action: "stop", reason: "fallback_used" });
+  const escalation = nextAttempt(context, [primary], { kind: "quality_failure" });
+  assert.equal(escalation.action, "escalate");
+  assert.equal(escalation.route?.role, "sol");
+  assert.equal(escalation.route?.effort, "high");
 });

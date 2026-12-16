@@ -6,6 +6,7 @@ Draft for discussion, December 15, 2026. Use this policy when choosing an execut
 
 | Name | Identifier | Source |
 |---|---|---|
+| Ember | `opencode-go/muse-ember-1.1` | [OpenCode Go](https://opencode.ai/docs/console/go/) |
 | Luna | `gpt-6-luna` | [Model card](https://developers.openai.com/api/docs/models/gpt-6-luna) |
 | Terra | `gpt-6.1-terra` | [GPT-6.1 Terra](https://openai.com/index/introducing-gpt-6-1-terra/) |
 | Sol | `gpt-6.2-sol` | [GPT-6.2 Astra and Sol](https://openai.com/index/introducing-gpt-6-2-astra-sol/) |
@@ -43,7 +44,7 @@ Confidence applies to the choice of primary model. **Medium** means a closely re
 | 9 | Technical documentation | Terra M | Sonnet M | Sol H | Low | Documents. Run the examples and verify the interfaces |
 | 10 | Analyze documents | Terra M | Sonnet M | Astra M | Low | Documents. When sources conflict, require page references |
 | 11 | Analyze images and screenshots | Terra M | Sonnet M | Terra H | Medium | Screens. Verify small labels and coordinates |
-| 12 | Explore a codebase | Terra M | Sonnet M | Sol H | Low | Repositories. Reconstruct the call chain with files and line numbers |
+| 12 | Explore a codebase | Ember H | Terra M or Sonnet M | Sol H | Low | Repositories. Reconstruct the call chain with files and line numbers |
 | 13 | Analyze dependencies | Sol M | Sonnet M | Sol H | Low | Repositories. Check against the build graph and lockfile |
 | 14 | Make mechanical code changes | Terra M | Haiku M | Sol M | Low | Code. Check types and verify that behavior is preserved |
 | 15 | Write simple unit tests | Terra M | Haiku M | Sol M | Low | Code. Verify that the test detects an introduced bug |

@@ -41,7 +41,8 @@ Use these preferences when a model can be chosen for a new task or when delegati
 | --- | --- | --- | --- |
 | File and symbol search, commit messages, formatting | Luna Low | Haiku Low | OpenAI: Terra Medium for search or formatting, Terra Low for commit messages. Anthropic: Sonnet Medium for search or formatting, Sonnet Low for commit messages |
 | Documentation search, structured extraction | Haiku Medium | Terra Medium for search, Luna Low for extraction | OpenAI: Sol Medium for search, Terra Medium for extraction. Anthropic: Sonnet Medium |
-| Context summaries, technical docs, repo exploration | Terra Medium | Haiku Medium for summaries, Sonnet Medium for docs or exploration | OpenAI: Sol Medium for summaries, Sol High for docs or exploration. Anthropic: Sonnet Medium for summaries, Sonnet High for docs or exploration |
+| Context summaries, technical docs | Terra Medium | Haiku Medium for summaries, Sonnet Medium for docs | OpenAI: Sol Medium for summaries, Sol High for docs. Anthropic: Sonnet Medium for summaries, Sonnet High for docs |
+| Repo exploration | Ember High | Terra Medium, then Sonnet Medium | Sol High |
 | Screenshots and visual analysis | Terra Medium | Sonnet Medium | OpenAI: Terra High. Anthropic: Opus Medium |
 | Mechanical edits and simple unit tests | Terra Medium | Haiku Medium | OpenAI: Sol Medium. Anthropic: Sonnet Medium |
 | Small bug fixes | Sol Low | Sonnet Low | OpenAI: Sol Medium. Anthropic: Sonnet Medium |
@@ -51,7 +52,7 @@ Use these preferences when a model can be chosen for a new task or when delegati
 | Architecture, system design or deep review | Astra Medium | Opus Medium | Human review |
 | Session orchestration | Sol Medium | Sonnet Medium | OpenAI: Sol High. Anthropic: Sonnet High. Escalate only the difficult decision |
 
-Model names are policy labels. Resolve them against the active client's catalog. The current research maps them to `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5`. Verify availability, exact ID, effort, tools and permissions before launching. Surface unavailable routes explicitly.
+Model names are policy labels. Resolve them against the active client's catalog. The current research maps them to `opencode-go/muse-ember-1.1`, `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5`. Verify availability, exact ID, effort, tools and permissions before launching. Surface unavailable routes explicitly.
 
 Use fallback for provider or model unavailability. Escalate for a concrete quality failure and reuse the partial result and checks. Choose one suitable escalation model from the provider options and skip models already tried at the same or higher effort. Use subscription-backed execution at standard speed. Automated routes exclude paid APIs, purchased credits, Fable and Astra above Medium.
 

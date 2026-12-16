@@ -82,22 +82,7 @@ function goFixture(t: TestContext, explicit: boolean) {
     /(\[tasks\.implement_feature\][^[]*?fallback = \[)/,
     '$1{ role = "ember", effort = "high" }, ',
   );
-  writeFileSync(f.policy, policy + `
-[providers.opencode-go]
-
-[roles.ember]
-provider = "opencode-go"
-model = "opencode-go/muse-ember-1.1"
-max_effort = "high"
-
-[tasks.go_first]
-row = 100
-label = "Try Go first"
-primary = { role = "ember", effort = "high" }
-fallback = [{ role = "sol", effort = "medium" }]
-escalation = []
-human_review = false
-`);
+  writeFileSync(f.policy, policy);
   const hosts = (instance?: string, settings: { projects?: string[]; verified?: string; extra?: string } = {}) => {
     f.setHosts({ allowed: [f.repo] });
     if (instance) appendFileSync(join(f.dir, "hosts.toml"), `[t3.instances.${instance}]
@@ -120,7 +105,7 @@ ${settings.extra ?? 'sign_in = "subscription"\nbilling = "included_only"'}
   const followUp = (id: string) => f.cli(["report", id, "--policy", f.policy, ...catalogArgs], {
     sequence: 1, attempt: 1, kind: "dispatch_rejected", cause: "model_unavailable", request: f.write,
   });
-  return { ...f, hosts, route, followUp, first: { ...f.write, category: "go_first" } };
+  return { ...f, hosts, route, followUp, first: { ...f.write, category: "explore_codebase" } };
 }
 
 for (const [condition, revoke, explicit] of [

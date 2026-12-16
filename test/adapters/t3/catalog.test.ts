@@ -23,16 +23,11 @@ const flash = "opencode-go/deepseek-v4.1-flash";
 const kimi = "opencode-go/kimi-k3.1-pro";
 const goPolicy: typeof policy = {
   ...policy,
-  providers: { ...policy.providers, "opencode-go": {} },
   roles: {
     ...policy.roles,
-    ember: { provider: "opencode-go", model: ember, max_effort: "high" },
     flash: { provider: "opencode-go", model: flash, max_effort: "high" },
     kimi: { provider: "opencode-go", model: kimi, max_effort: "high" },
   },
-  tasks: { ...policy.tasks, [request.category]: {
-    ...policy.tasks[request.category]!, primary: { role: "ember", effort: "high" },
-  } },
 };
 
 test("OpenCode import keeps exact policy IDs and normalizes variants at standard speed", () => {
@@ -47,20 +42,26 @@ test("OpenCode import keeps exact policy IDs and normalizes variants at standard
     })),
   }]);
 
-  const before = importCapabilities(raw, { policy, now });
-  assert.deepEqual(before.catalog.providers, []);
-  assert.deepEqual(before.diagnostics, ["provider_not_in_policy:opencode-go"]);
+  const shipped = importCapabilities(raw, { policy, now });
+  assert.deepEqual(shipped.diagnostics, []);
+  assert.deepEqual(shipped.catalog.providers.map(({ models }) => models.map(({ model }) => model)), [[ember]]);
+
+  const withoutGo = { ...policy, providers: { ...policy.providers } };
+  delete withoutGo.providers["opencode-go"];
+  const excluded = importCapabilities(raw, { policy: withoutGo, now });
+  assert.deepEqual(excluded.catalog.providers, []);
+  assert.deepEqual(excluded.diagnostics, ["provider_not_in_policy:opencode-go"]);
   assert.deepEqual(routingCatalog(catalog, hosts, checkout, now).providers, []);
 });
 
 test("an OpenCode model without the requested high variant is excluded", () => {
   const raw = fixture("capabilities-opencode.json");
-  const { catalog } = importCapabilities(raw, { policy: goPolicy, now });
-  assert.equal(selectRoute({ policy: goPolicy, request, catalog, now }).route?.model, ember);
+  const { catalog } = importCapabilities(raw, { policy, now });
+  assert.equal(route(catalog, { category: "explore_codebase" }).route?.model, ember);
 
   raw.providers[0].models[0].options[0].values = ["t3:default", "low", "medium", "xhigh", "max"];
-  const reduced = importCapabilities(raw, { policy: goPolicy, now }).catalog;
-  assert.deepEqual(selectRoute({ policy: goPolicy, request, catalog: reduced, now }).excluded[0],
+  const reduced = importCapabilities(raw, { policy, now }).catalog;
+  assert.deepEqual(route(reduced, { category: "explore_codebase" }).excluded[0],
     { role: "ember", reason: "effort_unavailable" });
 });
 

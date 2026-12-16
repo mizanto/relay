@@ -1,4 +1,4 @@
-version = "2026-12-15.1"
+version = "2026-12-16.1"
 
 [limits]
 max_children = 2
@@ -8,6 +8,12 @@ forbidden_models = ["fable", "claude-fable-5-2"]
 
 [providers.openai]
 [providers.anthropic]
+[providers.opencode-go]
+
+[roles.ember]
+provider = "opencode-go"
+model = "opencode-go/muse-ember-1.1"
+max_effort = "high"
 
 [roles.luna]
 provider = "openai"
@@ -135,8 +141,8 @@ human_review = false
 [tasks.explore_codebase]
 row = 12
 label = "Explore a codebase"
-primary = { role = "terra", effort = "medium" }
-fallback = [{ role = "sonnet", effort = "medium" }]
+primary = { role = "ember", effort = "high" }
+fallback = [{ role = "terra", effort = "medium" }, { role = "sonnet", effort = "medium" }]
 escalation = [{ role = "sol", effort = "high" }]
 human_review = false
 

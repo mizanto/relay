@@ -1,6 +1,6 @@
 import { effortRank, validatePolicy, type Policy, type RouteSpec } from "./policy.ts";
 import {
-  CATALOG_LIFETIME, requestSchema, type Availability, type Catalog, type Decision, type Exclusion,
+  CATALOG_LIFETIME, catalogModelNeedsSearch, requestSchema, type Availability, type Catalog, type Decision, type Exclusion,
   type Request, type ResolvedRoute, type RouteSource,
 } from "./types.ts";
 
@@ -61,8 +61,7 @@ export function inspectCandidates(context: RouteContext, candidates: Candidate[]
     }
     const provider = catalog.providers.find((entry) => entry.provider === role.provider);
     const model = provider?.models.find((entry) => entry.model === role.model);
-    // A search or a complete list confirms absence. A short list only hides a model.
-    if (provider?.coverage === "short" && !model && !provider.absent?.includes(role.model)) {
+    if (provider && !model && catalogModelNeedsSearch(provider, role.model)) {
       reject("catalog_short_list");
       if (routes.length === 0) needsSearch = true;
       continue;

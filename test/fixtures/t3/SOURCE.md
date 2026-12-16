@@ -28,7 +28,7 @@ These findings shape the adapter. Relay reads them as absent, never as defaults.
 - **Tools and input formats.** A model entry has `id`, an optional `label`, `options`, and `favorite`. No field lists tools or accepted input types, so Relay leaves `tools` and `inputs` absent and routes become `unverified`.
 - **Standard speed.** There is no flag. When the driver exposes a speed option, Relay checks for its standard value. OpenCode exposes no speed option.
 - **Billing access.** No field reports the sign-in or billing type. Only the user's attestation in `hosts.toml` can.
-- **Client versions.** `orchestrator_capabilities` returns no T3, Codex, Claude Code, or OpenCode version. `relay catalog import` takes them as flags.
+- **Client versions.** `orchestrator_capabilities` returns no T3, Codex, Claude Code, or OpenCode version. `relay catalog import` detects them locally and accepts explicit overrides.
 - **Effort levels.** Option values are reported per driver. Codex uses `reasoningEffort`, Claude uses `effort`, and OpenCode uses `variant`. Relay normalizes the advertised values to `low`, `medium`, and `high`.
 - **Short list.** `omittedModels` counts visible models only. A model the user hid in T3 never appears, even in a search that finds nothing else. Relay therefore treats "not listed and `omittedModels` is zero after a search for its exact ID" as absent. This excludes the model, which is the safe direction.
 - **Failures.** A failure carries only a `code` and a `message`. The message is free text. Relay discards it.

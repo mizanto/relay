@@ -6,7 +6,7 @@ Run everything in a temporary state directory and with the repository's `config/
 
 ## Offline check
 
-`relay check` verifies the policy, `hosts.toml`, the state directory, Node 24, and the T3, Codex, Claude Code, and OpenCode versions. It runs only `<client> --version` and makes no model request. It exits with 1 if any check fails. Missing clients and unconfirmed billing are warnings.
+`relay check` verifies the policy, `hosts.toml`, the state directory, the running Relay version, Node 24, and the T3, Codex, Claude Code, and OpenCode versions. It runs only `<client> --version` and makes no model request. It exits with 1 if any check fails. Missing clients and unconfirmed billing are warnings.
 
 ```sh
 node /Users/sergeybendak/Documents/projects/relay/dist/cli/main.js check \
@@ -41,19 +41,18 @@ The script runs these steps.
 
 2. Open one T3 thread in `$PROJECT` and send this instruction, replacing `<LIVE>` with the printed directory. Don't ask the agent to delegate.
 
-   > Call `orchestrator_capabilities` once, with no search. Write the complete JSON result to `<LIVE>/capabilities.json` without changing it. Don't call `delegate_task` or any other tool. Then print the output of `t3 --version`.
+   > Call `orchestrator_capabilities` once, with no search. Write the complete JSON result to `<LIVE>/capabilities.json` without changing it. Don't call `delegate_task`.
 
-3. Import the result with the client versions that `relay check` printed.
+3. Import the result. Relay detects the installed clients and uses any version flags you supply as overrides.
 
    ```sh
    node "$RELAY" catalog import --policy "$POLICY" --project "$PROJECT" --state-dir "$STATE" \
-     --t3-version <T3> --codex-version <CODEX> --claude-version <CLAUDE> --opencode-version <OPENCODE> \
      < "$LIVE/capabilities.json"
    ```
 
-   Omit the version flag for any client that `relay check` could not detect. The summary lists each provider, instance, coverage, and the policy models with their efforts and speed. Diagnostics on stderr name excluded drivers and instances.
+   The summary lists each provider, instance, coverage, and the policy models with their efforts and speed. Diagnostics on stderr name excluded drivers and instances.
 
-4. For each policy model that is missing and whose provider reports a short list, ask the same thread to search for the exact ID, save the result to `<LIVE>/search-<MODEL>.json`, and import it. The eight IDs are `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, and `opencode-go/muse-ember-1.1`.
+4. Ask the same thread to search for each exact ID in the import result's `search` array. Save each response to `<LIVE>/search-<MODEL>.json` and import it. An empty array means no searches remain.
 
    For an ID containing a slash, create the intermediate directory before saving. For example, save an Ember search to `$LIVE/search-opencode-go/muse-ember-1.1.json`.
 

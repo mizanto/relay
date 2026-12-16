@@ -1,19 +1,18 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
 import { runCheck } from "./check.ts";
 import { runCatalog } from "./catalog.ts";
 import { runProvider } from "./provider.ts";
 import { runReport } from "./report.ts";
 import { runStatus } from "./status.ts";
 import { runRoute } from "./route.ts";
+import { relayVersion } from "./versions.ts";
 
 const args = process.argv.slice(2);
 
 if (args.length === 0 || (args.length === 1 && args[0] === "--help")) {
-  console.log("Usage: relay [--help | --version]\n       relay route [--json] --policy PATH [--catalog PATH] [--host ID] [--state-dir PATH]\n       relay report ID --policy PATH [--catalog PATH] [--host ID] [--state-dir PATH]\n       relay catalog import --policy PATH --project PATH [--host ID] [--search MODEL] [--t3-version V] [--codex-version V] [--claude-version V] [--state-dir PATH]\n       relay check --policy PATH [--project PATH] [--host ID] [--state-dir PATH]\n       relay status [--state-dir PATH]\n       relay release ID [--state-dir PATH]\n       relay provider disable PROVIDER --until TIME [--policy PATH] [--state-dir PATH]\n       relay provider enable PROVIDER [--policy PATH] [--state-dir PATH]");
+  console.log("Usage: relay [--help | --version]\n       relay route [--json] --policy PATH [--catalog PATH] [--host ID] [--state-dir PATH]\n       relay report ID --policy PATH [--catalog PATH] [--host ID] [--state-dir PATH]\n       relay catalog import --policy PATH --project PATH [--host ID] [--search MODEL] [--t3-version V] [--codex-version V] [--claude-version V] [--opencode-version V] [--state-dir PATH]\n       relay check --policy PATH [--project PATH] [--host ID] [--state-dir PATH]\n       relay status [--state-dir PATH]\n       relay release ID [--state-dir PATH]\n       relay provider disable PROVIDER --until TIME [--policy PATH] [--state-dir PATH]\n       relay provider enable PROVIDER [--policy PATH] [--state-dir PATH]");
 } else if (args.length === 1 && args[0] === "--version") {
-  const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
-  console.log(manifest.version);
+  console.log(relayVersion());
 } else if (args[0] === "route") {
   process.exitCode = runRoute(args.slice(1));
 } else if (args[0] === "report") {

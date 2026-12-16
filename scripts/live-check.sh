@@ -37,20 +37,16 @@ TEXT
     ;;
   run)
     [ -f "$LIVE/capabilities.json" ] || { echo "Missing $LIVE/capabilities.json. Run '$0 prepare' first."; exit 1; }
-    version() { node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).checks.find(c=>c.name===process.argv[2]);process.stdout.write(c&&c.status==="ok"?c.detail:"")' "$LIVE/check.json" "client:$1"; }
-    flags=()
-    for client in t3 codex claude opencode; do
-      v="$(version "$client")"; [ -n "$v" ] && flags+=("--$client-version" "$v")
-    done
     rm -rf "$STATE"
     summary() { node -e '
       const out = JSON.parse(require("fs").readFileSync(0, "utf8"));
       for (const p of out.providers) {
         console.log(`  ${p.provider} (${p.instance}, ${p.coverage})` + (p.absent.length ? ` absent: ${p.absent.join(", ")}` : ""));
         for (const m of p.models) console.log(`    ${m.model.padEnd(18)} efforts ${m.efforts.join("/") || "NONE"}  speed option ${m.speedOption}`);
-      }'; }
+      }
+      if (out.search.length) console.log(`  SEARCH FOR: ${out.search.join(", ")}`);'; }
     echo "== import"
-    node "$RELAY" catalog import --policy "$POLICY" --project "$PROJECT" --state-dir "$STATE" ${flags[@]+"${flags[@]}"} < "$LIVE/capabilities.json" | summary
+    node "$RELAY" catalog import --policy "$POLICY" --project "$PROJECT" --state-dir "$STATE" < "$LIVE/capabilities.json" | summary
     for f in "$LIVE"/search-*.json "$LIVE"/search-*/*.json; do
       [ -f "$f" ] || continue
       model="${f#"$LIVE"/search-}"; model="${model%.json}"

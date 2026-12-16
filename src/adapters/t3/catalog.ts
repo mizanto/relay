@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { effortSchema, type Policy } from "../../core/policy.ts";
-import { CATALOG_LIFETIME, catalogSchema, type Catalog } from "../../core/types.ts";
+import { CATALOG_LIFETIME, catalogModelNeedsSearch, catalogSchema, type Catalog } from "../../core/types.ts";
 import { allowsModelId, driverForKind, driverForProvider, type Driver } from "./drivers.ts";
 
 // Unknown fields are stripped on parse, so they can't reach storage or output.
@@ -42,6 +42,13 @@ function wantedModels(policy: Policy): Record<string, Set<string>> {
     if (driver && allowsModelId(driver, model)) wanted[provider]?.add(model);
   }
   return wanted;
+}
+
+export function catalogSearchIds(catalog: Catalog, policy: Policy): string[] {
+  const wanted = wantedModels(policy);
+  const hidden = catalog.providers.flatMap((provider) => [...wanted[provider.provider] ?? []]
+    .filter((model) => !policy.limits.forbidden_models.includes(model) && catalogModelNeedsSearch(provider, model)));
+  return [...new Set(hidden)].sort();
 }
 
 function reduceModel(id: string, options: Array<{ id: string; values: unknown[] }> | undefined, driver: Driver): CatalogModel {
@@ -103,7 +110,12 @@ export function importCapabilities(raw: unknown, options: ImportOptions): { cata
     const omitted = entry.omittedModels ?? 0;
 
     if (!search) {
-      providers.push({ provider, instance: entry.providerInstanceId, coverage: omitted > 0 ? "short" : "complete", models: listed });
+      const coverage = omitted > 0 ? "short" : "complete";
+      const absent = coverage === "complete"
+        ? [...wantedIds].filter((id) => !listed.some(({ model }) => model === id)).sort()
+        : [];
+      providers.push({ provider, instance: entry.providerInstanceId, coverage, models: listed,
+        ...(absent.length ? { absent } : {}) });
       continue;
     }
     const base = previous!.providers.find((candidate) => candidate.provider === provider);

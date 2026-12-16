@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { importCapabilities, versionPattern, type ClientVersions } from "../adapters/t3/catalog.ts";
+import { catalogSearchIds, importCapabilities, versionPattern, type ClientVersions } from "../adapters/t3/catalog.ts";
 import { resolveCheckout } from "./checkout.ts";
 import { defaultHost } from "./catalog-source.ts";
 import { readHostConfig } from "./host-config.ts";
 import { readPolicy } from "./policy-file.ts";
 import { defaultStateDirectory, withState } from "./state.ts";
 import { commandFailure, printResult, stateDirectoryOption } from "./status.ts";
+import { clientNames, detectClientVersions } from "./versions.ts";
 
 function importOptions(args: string[]) {
   try {
@@ -24,7 +25,7 @@ function importOptions(args: string[]) {
 
 function versionsFrom(values: Record<string, string | boolean | undefined>): ClientVersions {
   const versions: ClientVersions = {};
-  for (const key of ["t3", "codex", "claude", "opencode"] as const) {
+  for (const key of clientNames) {
     const flag = `${key}-version`;
     const value = values[flag];
     if (value === undefined) continue;
@@ -39,7 +40,7 @@ export function runCatalog(args: string[]): number {
     const { values, positionals } = importOptions(args);
     if (positionals.length !== 1 || positionals[0] !== "import") throw new Error("Usage: relay catalog import");
     if (!values.policy || !values.project) throw new Error("relay catalog import requires --policy and --project");
-    const versions = versionsFrom(values);
+    const overrides = versionsFrom(values);
 
     let raw: unknown;
     try {
@@ -52,6 +53,7 @@ export function runCatalog(args: string[]): number {
     const instances = Object.fromEntries(Object.entries(hosts.instances).map(([name, { provider }]) => [provider, name]));
     const checkout = resolveCheckout(values.project);
     const host = values.host ?? defaultHost;
+    const versions = detectClientVersions(overrides);
     const now = Date.now();
 
     // Validation errors must not be mistaken for state errors, so they leave the transaction as data.
@@ -62,7 +64,7 @@ export function runCatalog(args: string[]): number {
           previous: values.search ? stored?.catalog : undefined });
         // A search keeps the stored import time, because it refreshed one model and not the catalog.
         const importedAt = values.search && stored ? stored.importedAt : now;
-        state.saveCatalog(host, checkout.id, imported.catalog, { ...(values.search ? stored?.versions : {}), ...versions }, importedAt);
+        state.saveCatalog(host, checkout.id, imported.catalog, versions, importedAt);
         return imported;
       } catch (error) {
         return error instanceof Error ? error : new Error("Invalid capabilities");
@@ -72,7 +74,7 @@ export function runCatalog(args: string[]): number {
     const { catalog, diagnostics } = outcome;
     for (const line of diagnostics) console.error(line);
     return printResult({
-      action: "imported", host, observedAt: catalog.observedAt, diagnostics,
+      action: "imported", host, observedAt: catalog.observedAt, diagnostics, search: catalogSearchIds(catalog, policy),
       providers: catalog.providers.map(({ provider, instance, coverage, models, absent }) =>
         ({ provider, instance, coverage, absent: absent ?? [],
           models: models.map(({ model, efforts, standardSpeed, speedOption }) => ({ model, efforts, standardSpeed, speedOption })) })),

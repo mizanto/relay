@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -22,9 +22,13 @@ function fixture(t: TestContext) {
   const policy = join(dir, "policy.toml");
   writeFileSync(policy, readFileSync(new URL("../../config/policy.toml", import.meta.url)));
   const state = join(dir, "state");
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  symlinkSync(execFileSync("which", ["git"], { encoding: "utf8" }).trim(), join(bin, "git"));
   const run = (args: string[], input?: unknown) => {
     const result = spawnSync(process.execPath, [entry, ...args, "--state-dir", state],
-      { encoding: "utf8", input: input === undefined ? undefined : JSON.stringify(input) });
+      { encoding: "utf8", input: input === undefined ? undefined : JSON.stringify(input),
+        env: { ...process.env, PATH: bin } });
     assert.ifError(result.error);
     return result;
   };
@@ -116,6 +120,24 @@ test("a short list asks for one search per hidden model and never loops", (t) =>
     assert.equal(result.refresh, undefined);
   }
   assert.equal(f.sql("SELECT count(*) AS total FROM catalog_refreshes")[0]?.total, 0);
+});
+
+test("import lists hidden policy models and reports confirmed absences separately", (t) => {
+  const f = fixture(t);
+  const [a] = f.projects;
+  const raw = f.shortRaw();
+  raw.providers[1].omittedModels = 0;
+  const imported = f.importCatalog(a, raw);
+  assert.equal(imported.status, 0, imported.stderr);
+  const output = JSON.parse(imported.stdout);
+  assert.deepEqual(output.search, ["gpt-6.3-astra"]);
+  assert.deepEqual(output.providers[1].absent, ["claude-opus-5-5"]);
+
+  const searched = f.importCatalog(a, t3("capabilities-search-absent.json"), "--search", "gpt-6.3-astra");
+  assert.equal(searched.status, 0, searched.stderr);
+  const result = JSON.parse(searched.stdout);
+  assert.deepEqual(result.search, []);
+  assert.deepEqual(result.providers[0].absent, ["gpt-6.3-astra"]);
 });
 
 test("a refresh that does not resolve the problem becomes a stop", (t) => {

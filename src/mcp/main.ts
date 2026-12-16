@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { parseArgs } from "node:util";
 import { McpServer } from "@modelcontextprotocol/server";
@@ -6,6 +5,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { defaultHost } from "../cli/catalog-source.ts";
 import { readPolicy } from "../cli/policy-file.ts";
 import { defaultStateDirectory } from "../cli/state.ts";
+import { relayVersion } from "../cli/versions.ts";
 import { requestSchema } from "../core/types.ts";
 import { checkInput, relayTools, reportInput, statusInput } from "./tools.ts";
 
@@ -22,9 +22,8 @@ function start() {
 
   // Run read-only client version probes from the installed copy instead of the client's checkout.
   process.chdir(import.meta.dirname);
-  const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   const tools = relayTools({ policyPath, directory, host });
-  const server = new McpServer({ name: "relay", version });
+  const server = new McpServer({ name: "relay", version: relayVersion() });
   let routeDescription = "Store a routing decision for an allowlisted T3 project and return its dispatch arguments when eligible.";
   try {
     const categories = Object.keys(readPolicy(policyPath).tasks);

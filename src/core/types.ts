@@ -56,6 +56,12 @@ export const catalogSchema = z.strictObject({
 });
 export type Catalog = z.infer<typeof catalogSchema>;
 
+/** A short list hides a model until it appears or a search confirms its absence. */
+export function catalogModelNeedsSearch(provider: Catalog["providers"][number], model: string): boolean {
+  return provider.coverage === "short" && !provider.absent?.includes(model)
+    && !provider.models.some((entry) => entry.model === model);
+}
+
 /** The latest time the catalog was observed for one model: a full import or a search for it. */
 export function catalogObservedFor(catalog: Catalog, model: string): number {
   return Math.max(catalog.observedAt, catalog.searched?.[model] ?? 0);

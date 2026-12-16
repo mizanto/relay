@@ -1,8 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import type { ClientVersions } from "../adapters/t3/catalog.ts";
 import { attestationStatus } from "../core/billing.ts";
 import { CATALOG_LIFETIME } from "../core/types.ts";
 import { resolveCheckout } from "./checkout.ts";
@@ -11,6 +9,7 @@ import { readHostConfig } from "./host-config.ts";
 import { readPolicy } from "./policy-file.ts";
 import { defaultStateDirectory, StateError, withState, type StoredCatalog } from "./state.ts";
 import { printResult, stateDirectoryOption } from "./status.ts";
+import { clientNames, detectClientVersions, relayVersion } from "./versions.ts";
 
 type Status = "ok" | "warn" | "fail";
 type Check = { name: string; status: Status; detail: string };
@@ -21,15 +20,6 @@ export function checkNode(version: string): Check {
     ? { name: "node", status: "ok", detail: version }
     : { name: "node", status: "fail", detail: `${version} (Node 24 is required)` };
 }
-
-/** Runs `<command> --version` and keeps only the version number. No model is contacted. */
-export function clientVersion(command: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const result = spawnSync(command, ["--version"], { encoding: "utf8", timeout: 5000, env });
-  if (result.error || result.status !== 0) return undefined;
-  return /\d+\.\d+\.\d+[0-9A-Za-z.+_-]*/.exec(result.stdout)?.[0];
-}
-
-const clients = ["t3", "codex", "claude", "opencode"] as const;
 
 export function runCheck(args: string[]): number {
   let values;
@@ -63,6 +53,7 @@ type CheckOptions = {
 export function checkSetup(options: CheckOptions) {
   const checks: Check[] = [checkNode(process.versions.node)];
   const add = (name: string, status: Status, detail: string) => checks.push({ name, status, detail });
+  add("relay", "ok", relayVersion());
   const now = Date.now();
 
   try {
@@ -101,10 +92,9 @@ export function checkSetup(options: CheckOptions) {
     }
   }
 
-  const detected: ClientVersions = {};
-  for (const name of clients) {
-    const version = clientVersion(name);
-    if (version) detected[name] = version;
+  const detected = detectClientVersions();
+  for (const name of clientNames) {
+    const version = detected[name];
     add(`client:${name}`, version ? "ok" : "warn", version ?? "not found on PATH");
   }
 
@@ -135,8 +125,8 @@ export function checkSetup(options: CheckOptions) {
       } else {
         const age = now - stored.catalog.observedAt;
         const expired = age >= CATALOG_LIFETIME;
-        const changed = (Object.keys(detected) as Array<keyof ClientVersions>)
-          .filter((name) => stored!.versions[name] !== undefined && stored!.versions[name] !== detected[name]);
+        const changed = clientNames.filter((name) => detected[name] !== undefined
+          && stored!.versions[name] !== undefined && stored!.versions[name] !== detected[name]);
         add("catalog", expired || changed.length ? "warn" : "ok",
           `${Math.floor(age / 3_600_000)} h old, ${stored.catalog.providers.length} providers`
             + (expired ? ", expired" : "") + (changed.length ? `, version changed: ${changed.join(", ")}` : ""));

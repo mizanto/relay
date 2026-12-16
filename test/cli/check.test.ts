@@ -51,6 +51,8 @@ test("a healthy setup passes, and clients only run with --version", (t) => {
   const { status, output } = f.run();
   assert.equal(status, 0);
   assert.equal(output.ok, true);
+  const version = execFileSync(process.execPath, [entry, "--version"], { encoding: "utf8" }).trim();
+  assert.deepEqual(byName(output.checks, "relay"), { name: "relay", status: "ok", detail: version });
   assert.equal(byName(output.checks, "policy").status, "ok");
   assert.equal(byName(output.checks, "state").status, "ok");
   assert.equal(byName(output.checks, "hosts").status, "warn");
@@ -66,6 +68,20 @@ test("a missing client is a warning, not a failure", (t) => {
   assert.equal(status, 0);
   assert.deepEqual([byName(output.checks, "client:codex").status, byName(output.checks, "client:codex").detail],
     ["warn", "not found on PATH"]);
+});
+
+test("catalog import detects omitted versions and gives explicit versions precedence", (t) => {
+  const f = fixture(t, { t3: "0.1.16", codex: "1.2.3", claude: "2.1.332" });
+  const imported = spawnSync(process.execPath, [entry, "catalog", "import", "--policy", f.policy,
+    "--project", f.project, "--state-dir", f.state, "--codex-version", "1.2.0"], {
+    input: '{"providers":[]}', encoding: "utf8", env: { PATH: f.bin, HOME: f.dir },
+  });
+  assert.equal(imported.status, 0, imported.stderr);
+  const checkout = resolveCheckout(f.project);
+  const stored = withState(f.state, (state) => state.catalog("local", checkout.id));
+  assert.deepEqual(stored?.versions, { t3: "0.1.16", codex: "1.2.0", claude: "2.1.332" });
+  assert.deepEqual(readFileSync(f.log, "utf8").trim().split("\n").sort(),
+    ["claude --version", "t3 --version"]);
 });
 
 test("an invalid policy, malformed hosts.toml, or unwritable state fail the check", (t) => {

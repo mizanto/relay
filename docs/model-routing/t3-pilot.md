@@ -65,5 +65,6 @@ Run 1 passed with a comparable omission, so the two checks used different standa
 | Task | Category | Expected route | Actual route | observedModel | Check passed | Escalations | Relay calls | Manual interventions | Elapsed |
 |---|---|---|---|---|---|---|---|---|---|
 | 5.1 | localized_fix | Sol Low | Sol Low (`gpt-6.2-sol`) | confirmed | yes | 0 | route, started, t3_result | 0 | not recorded |
+| 5.1 review | routine_review (independent of OpenAI) | Sonnet Medium | Sonnet Medium (`claude-sonnet-5-5`) | confirmed | yes | 0 | route, t3_result | 0 | not recorded |
 
-Task 5.1 was delegated through the Relay MCP route from OpenCode. Relay confirmed the executed model and reported no occupied slots after the result report.
+Task 5.1 was delegated through the Relay MCP route from OpenCode. Relay confirmed the executed model and reported no occupied slots after the result report. The review found no defects.

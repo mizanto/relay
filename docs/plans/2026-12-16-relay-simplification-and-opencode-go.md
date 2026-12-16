@@ -1,6 +1,6 @@
 # Simplify Relay and add OpenCode Go
 
-- **Status:** Approved on 2026-12-16. Iterations 1 and 2 are complete on `main`. Relay 0.2.0 is installed and Go is on for this repository. Task 2.4 is complete. Two of the three live Go runs in 3.1 are done. Iteration 5 was added later. Task 5.1 is complete on `main`. By the user's deliberate exception, task 5.3 is being built on `feat/task-roles` before the 5.2 comparison
+- **Status:** Approved on 2026-12-16. Iterations 1 and 2 are complete on `main`. Relay 0.2.0 is installed and Go is on for this repository. Task 2.4 is complete. Two of the three live Go runs in 3.1 are done. Iteration 5 was added later. Task 5.1 is complete on `main`. By the user's deliberate exception, task 5.3 is implemented on `feat/task-roles` before the 5.2 comparison; roles remain experimental
 - **Created:** 2026-12-16
 - **Baseline:** `main` at `66adaa8`. The installed Relay 0.1.0 is byte-identical to a build of this commit, and `npm run check` passes on it
 - **Branch:** `main`. The user chose to commit there directly from iteration 2 on. Iteration 1 was fast-forwarded from `refactor/relay-scope`. Pushing is a separate decision
@@ -245,7 +245,7 @@ Wave B decides whether Go is worth paying for. The [impact estimate](../model-ro
   - Verify: Record per method how often the chosen row is acceptable, how often complexity is too low, and which tasks needed a category. Don't record task text.
   - Decide with the user: Continue if roles are at least as accurate as categories and don't underrate complexity more often. Otherwise keep categories, which 5.1 already makes visible to the parent, and skip 5.3. Twelve tasks can expose a bad design but can't prove a small difference.
 
-- [ ] **5.3 Accept a role in the request**
+- [x] **5.3 Accept a role in the request**
   - Depends on: 5.2 and a decision to continue
   - Route: `implement_feature`, normal risk, write. Expected: Sol Medium
   - Files: `config/policy.toml`, `src/core/policy.ts`, `src/core/types.ts`, `src/cli/route.ts`, `src/cli/report.ts`, `src/mcp/main.ts`, `src/mcp/tools.ts`, matching tests, `docs/model-routing/policy.md`, `docs/model-routing/t3-router.md`, `docs/model-routing/t3-setup.md`, `AGENTS.md`
@@ -339,3 +339,4 @@ None block the start. Gate 2 still needs approval for each user-level change, an
 - 2026-12-16. Role-based routing was reviewed as an alternative to the 36 categories. The user chose to separate code exploration from outside research and asked to record the design. Roles become a proposed input that maps to existing rows. The review found that unknown categories return `direct`, which is now task 5.1. Only documentation changed, and no routed children were launched.
 - 2026-12-16. Two Go runs from 3.1 are done, with parents in OpenCode and Codex. `relay_check` passed from Codex with policy version 2026-12-16.1, which closes 2.4. Relay reported the model as `unobserved` both times, because T3 returns no executed model for OpenCode. The Go request log confirmed the first run. Its export for the second run, a run in `auto` mode, and the Claude parent are still open. See the [scorecard](../model-routing/t3-pilot.md#iteration-3-of-the-simplification-plan).
 - 2026-12-16. Iteration 5 started from `f54e440` with the user away and a new limit of eight child tasks. The user made two deliberate exceptions to the plan: stage 2 runs on branch `feat/task-roles` from `main`, and task 5.3 starts before the 5.2 comparison. Task 5.1 ran as Sol Low (`gpt-6.2-sol`) and was confirmed by Relay. Its check passed and the 36-category decisions matched the baseline digest, including fallbacks and escalations with Go present and absent. Package version is 0.2.1; the policy and database schema are unchanged.
+- 2026-12-16. Task 5.3 ran on `feat/task-roles` as Sol Medium (`gpt-6.2-sol`) and was confirmed by Relay. Relay 0.3.0 adds experimental profiles for the seven task roles and policy version 2026-12-16.2. All 21 profile cells matched their category decisions, including fallbacks, escalation, high risk and independence; category requests kept the baseline digest. Invalid role requests reserve no slot. Roles remain experimental and await the 5.2 comparison.

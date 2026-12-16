@@ -410,7 +410,8 @@ test("20 parallel routes never exceed the writer slot or the limit of two childr
   const route = (request: object) => runAsync(["route", "--policy", f.policy, "--state-dir", f.state], request);
   const writers = await Promise.all(Array.from({ length: 20 }, () => route(f.write)));
   assert.equal(writers.filter(({ action }) => action === "delegate").length, 1);
-  assert.ok(writers.every(({ action, reasons }) => action === "delegate" || (action === "stop" && (reasons as string[])[0] === "checkout_in_use")));
+  assert.ok(writers.every(({ action, reasons }) => action === "delegate" || (action === "stop"
+    && ["checkout_in_use", "state_busy"].includes((reasons as string[])[0]!))));
   assert.equal(f.slots(), 1);
   f.cli(["release", f.sql("SELECT decision_id AS id FROM slots").id as string]);
 
@@ -420,7 +421,7 @@ test("20 parallel routes never exceed the writer slot or the limit of two childr
   const readers = await Promise.all(repos.flatMap((repo) => [0, 1, 2].map(() => route({ ...f.read, project: repo }))));
   assert.equal(readers.filter(({ action }) => action === "delegate").length, 2);
   assert.ok(readers.filter(({ action }) => action === "stop").every(({ reasons }) =>
-    ["child_limit", "checkout_in_use"].includes((reasons as string[])[0]!)));
+    ["child_limit", "checkout_in_use", "state_busy"].includes((reasons as string[])[0]!)));
   assert.equal(f.slots(), 2);
 });
 

@@ -1,6 +1,6 @@
 # Simplify Relay and add OpenCode Go
 
-- **Status:** Approved on 2026-12-16. Iteration 1 is complete and merged. Iteration 2 is next
+- **Status:** Approved on 2026-12-16. Iterations 1 and 2 are complete on `main`. Gate 2 awaits user approval
 - **Created:** 2026-12-16
 - **Baseline:** `main` at `66adaa8`. The installed Relay 0.1.0 is byte-identical to a build of this commit, and `npm run check` passes on it
 - **Branch:** `main`. The user chose to commit there directly from iteration 2 on. Iteration 1 was fast-forwarded from `refactor/relay-scope`. Pushing is a separate decision
@@ -158,19 +158,19 @@ Stop here if any answer is no. Iteration 1 stands alone, and no adapter is writt
 
 **Result:** Relay can route to Go, but no configuration enables it. With Go off, decisions match iteration 1.
 
-- [ ] **2.1 Teach the T3 adapter about OpenCode**
+- [x] **2.1 Teach the T3 adapter about OpenCode**
   - Route: `implement_feature`, normal risk, write. Expected: Sol Medium
   - Files: `src/adapters/t3/drivers.ts`, `src/adapters/t3/catalog.ts`, `src/adapters/t3/dispatch.ts`, `src/cli/catalog.ts`, `src/cli/check.ts`, `scripts/live-check.sh`, `test/fixtures/t3/capabilities-opencode.json`, `test/fixtures/t3/SOURCE.md`, `docs/model-routing/t3-live-checks.md`, matching tests
   - Change: Add `opencode: { provider: "opencode-go", effort: "variant", optIn: true }`. Make `speed` optional in `Driver`: without it, import reports standard speed and dispatch sends no speed option. Create a minimal synthetic fixture with the shape recorded at gate 1, including a metered model from another OpenCode provider. Add the `opencode` client to `relay check` and `--opencode-version` to the import.
   - Verify: Dispatch is exactly `{ variant: "high" }` with the full `opencode-go/…` ID. The importer keeps only model IDs named by the policy, so the metered model never reaches the catalog. A missing `high` variant gives `effort_unavailable`. Dispatch snapshots for OpenAI and Anthropic don't change.
 
-- [ ] **2.2 Make Go opt-in per project**
+- [x] **2.2 Make Go opt-in per project**
   - Route: `implement_feature`, normal risk, write. Expected: Sol Medium
   - Files: `src/cli/catalog-source.ts`, `src/cli/host-config.ts`, `src/core/billing.ts` (type only), `src/cli/route.ts`, `src/cli/report.ts`, `config/hosts.example.toml`, `test/cli/host-config.test.ts`, `test/cli/delegation.test.ts`, `docs/model-routing/t3-router.md`
   - Change: Add an optional `projects` list of absolute paths to an instance in `hosts.toml`. Replace the `supportedCatalog` filter with one function that takes the catalog, hosts, checkout, and time. It removes an `optIn` provider unless its exact instance is bound, its attestation is current, and `projects` contains the checkout root. Call it wherever `route` and `report` load a catalog, so first offers, follow-ups, and replays are all covered. Leave `gateDelegation` unchanged as the second check.
   - Verify: A table test turns off each condition in turn: no binding, another instance, another project, expired, invalidated, `api_key`, and unconfirmed billing. In every case the result is the next eligible incumbent, with no Go dispatch and no catalog refresh. Repeat the same cases for a follow-up and for a replayed Go offer, which must return `manual` without dispatch arguments. Incumbents with an expired attestation still return `manual`, as today.
 
-- [ ] **2.3 Add the first Go route to the policy**
+- [x] **2.3 Add the first Go route to the policy**
   - Route: `mechanical_changes`, normal risk, write. Expected: Terra Medium
   - Files: `config/policy.toml`, `docs/model-routing/policy.md`, `AGENTS.md`, `test/policy-parity.test.ts`, `test/core/route.test.ts`, `package.json`, `package-lock.json`
   - Change: Add provider `opencode-go` and role `ember` (`opencode-go/muse-ember-1.1`, at most `high`). Set row 12 to Ember High, with fallbacks Terra Medium then Sonnet Medium, and keep the Sol High escalation. Write the fallback cell as `Terra M or Sonnet M`, which the parity parser already accepts. Change the expected model count from seven to eight. Set a new policy version and package version 0.2.0.
@@ -288,3 +288,6 @@ None block the start. Gate 2 still needs approval for each user-level change, an
 - 2026-12-16. Iteration 1 ran through T3 with the installed Relay 0.1.0: four implementation children (Terra Medium, Terra Medium, Sol Low, Sol Medium) and one review child (Sonnet Medium). All routes matched the plan. The catalog was missing and was imported by the parent. Auto mode twice gave no verdict on a `relay_route` call batched with a commit, and the call was resent alone. The review found no bug. Its gaps are noted in the scorecard thread and not fixed.
 - 2026-12-16. Follow-up fixes to iteration 1: the report rule now requires `task_status` and `t3_result`, three tests were added, the credential-leak test was rebuilt, the scorecard models were filled from session logs, and the checkpoint advice was removed. One Sol Medium review child (independent of Anthropic) found three issues: a reader test that didn't prove the offer was held, a credential test that ignored `report` stderr, and a setup snippet without the `request` needed for a failed check. All three were reproduced by reading the code, then fixed. Relay confirmed the observed model for this child.
 - 2026-12-16. Iteration 1 was checked independently and fast-forwarded into `main`. Codex and Claude session logs confirm the model of all six children. Eight deliberate code faults in a scratch copy were each caught by the tests. Six of the 12 child tasks are used, and iteration 2 needs four.
+- 2026-12-16. Iteration 2 ran on `main` from `47fce4e` with a Codex parent in T3 and the existing Relay 0.1.0 catalog. The catalog needed no refresh. Each task had its own commit. The first 2.3 check failed in nine tests because two earlier fixtures assumed Go was absent from the shipped policy. A Sol Medium escalation fixed those fixtures. All five child runs, including the escalation and Opus Medium review, were confirmed by Relay. Eleven of 12 child tasks have been used. See the [scorecard](../model-routing/t3-pilot.md#iteration-2-of-the-simplification-plan).
+- 2026-12-16. The independent review covered `47fce4e..46476a9`. The parent reproduced its two findings and path alias note, then fixed them. Row 12 uses Terra as primary when Go is absent or disabled, preserving the Sonnet retry. Go model IDs must belong to the `opencode-go/` namespace. The per-instance project list uses the same checkout-root matching as the global allowlist. The parent verified all 36 decisions and their unavailability and quality-failure follow-ups against the baseline with Go off. With Go on, only row 12 changed. Offline checks used an OpenCode version stub. `gateDelegation` matches the baseline. Gate 2 and live Go verification remain pending.
+- 2026-12-16. One post-review run failed the existing parallel-slot assertion. A complete rerun on the review fixes and a full check of `47fce4e` in a temporary directory passed. The assertion failure did not reproduce.

@@ -37,8 +37,6 @@ Then read only the line ranges you need. Open a file directly when you already k
 
 Use these preferences when a model can be chosen for a new task or when delegation is already authorized. For an active session, handle small tasks directly. Choose the most specific applicable row in the [full routing policy](docs/model-routing/policy.md) when this summary leaves a choice unclear. If the two differ, follow the full policy.
 
-For `relay_route`, send a category ID or try an experimental task role using `profile` with `complexity` set to `simple`, `normal`, or `complex`. The MCP tool description lists the configured profiles. Set risk and independence separately and repeat the original request when reporting a failed check. The profiles await the [task 5.2 classification comparison](docs/plans/2026-12-16-relay-simplification-and-opencode-go.md#iteration-5-task-roles).
-
 | Task | Primary | Other-provider fallback | Quality escalation |
 | --- | --- | --- | --- |
 | File and symbol search, commit messages, formatting | Luna Low | Haiku Low | OpenAI: Terra Medium for search or formatting, Terra Low for commit messages. Anthropic: Sonnet Medium for search or formatting, Sonnet Low for commit messages |

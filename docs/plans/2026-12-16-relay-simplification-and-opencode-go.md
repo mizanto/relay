@@ -252,6 +252,7 @@ Wave B decides whether Go is worth paying for. The [impact estimate](../model-ro
   - Change: Add `[profiles.*]` with a description and the categories for `simple`, `normal`, and `complex`. Accept either `category` or `profile` with `complexity`, never both. Resolve a profile to its category before route selection, so that selection and attempt rules don't change. Resolve the request sent with a failed check the same way. Return the profile and the resolved category with the decision. List profiles in the MCP schema. Set new policy and package versions.
   - Verify: For every cell, a role request gives the same decision as its category, including fallback, escalation, high risk, and independence. Policy validation rejects a profile that names a missing category. An unknown role, a missing complexity, or both inputs together return an error and reserve nothing. All existing category requests keep their decisions.
   - Before installing: Earlier versions reject a policy with `profiles`, because the schema is strict. Follow the order in gate 2: close open decisions, repoint and restart both clients, then install the policy.
+  - When installing: Restore the `profile` paragraph in `AGENTS.md`.
 
 - [ ] **5.4 Try complex outside research (user approval before the first launch)**
   - Files: `docs/model-routing/t3-pilot.md`, then `docs/model-routing/policy.md` and `config/policy.toml` if the result supports a change

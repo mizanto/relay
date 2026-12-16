@@ -66,6 +66,8 @@ In T3 Code, handle small tasks in the current thread. Before delegating a separa
 - If the Relay tools are unavailable, continue in the current thread within its permissions and say routing was skipped.
 ```
 
+The bullet about `profile` requires Relay 0.3.0 and policy version 2026-12-16.2. For earlier Relay versions, skip that bullet when installing the instruction.
+
 In fresh T3 test threads, ask Codex and Claude to identify the instruction already loaded and confirm the two tools are visible. Keep the question free of the heading and tool names so the reply can demonstrate that each client loaded the rule.
 
 ## Use and verify

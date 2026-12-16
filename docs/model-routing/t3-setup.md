@@ -19,7 +19,7 @@ Use absolute paths to override the install base with `RELAY_INSTALL_BASE`, the p
 
 ## Register the server
 
-Review the change and back up each file before updating it. Merge the new entry into the existing configuration. Use actual absolute paths for Node 24, the installed server, policy, and state.
+Review the change and back up each file before updating it. Merge the new entry into the existing configuration. Use actual absolute paths for Node 24, the installed server, policy, and state. Point every client at `<base>/current/dist/mcp/main.js`, which is `$HOME/.local/share/relay/current/dist/mcp/main.js` by default, so version switches and rollbacks take effect on restart.
 
 Add the entry to the user-level Codex `config.toml`.
 
@@ -47,6 +47,25 @@ Add `relay` under the top-level `mcpServers` in Claude Code's user-level `~/.cla
 }
 ```
 
+Add `relay` under the top-level `mcp` in OpenCode's user-level `~/.config/opencode/opencode.jsonc`.
+
+```json
+{
+  "mcp": {
+    "relay": {
+      "type": "local",
+      "command": [
+        "/absolute/path/to/node",
+        "/absolute/path/to/relay/current/dist/mcp/main.js",
+        "--policy", "/absolute/path/to/policy.toml",
+        "--state-dir", "/absolute/path/to/model-routing"
+      ],
+      "environment": { "PATH": "/absolute/path/to/trusted/bin:/usr/bin:/bin" }
+    }
+  }
+}
+```
+
 [Codex MCP settings](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#configtoml-examples) · [Claude Code MCP scopes](https://code.claude.com/docs/en/mcp#user-scope)
 
 ## Install the global instruction
@@ -61,15 +80,15 @@ In T3 Code, handle small tasks in the current thread. Before delegating a separa
 - Send one `category` ID. The tool description lists them and explains the ones that are easy to confuse. Choose risk and independence separately.
 - For `delegate`, pass the supplied dispatch arguments unchanged to `delegate_task`. Use the decision ID with `relay_report`. For writes, report `started` after confirming the launch, then report the outcome. For reads, send one final report. Verify the result, then call `task_status` for the child, because the completion message may not carry the executed model. Report `t3_result` with `result.status`, `result.executedModel` exactly as `task_status` returned it (send null if it is null, and note the model as unobserved), and `check`. A failed check also needs the original `request`, or Relay answers `request_required` and records nothing. A plain `passed` report carries no model, so Relay can't detect a substitution. Skip progress reports. To decline a proposed attempt, report kind `cancelled` with the next sequence and that attempt number to free the slot.
 - For `stop` with `unknown_category`, correct the category using the returned `categories` list and call `relay_route` again.
-- For `direct`, work in the current thread. For `manual`, show the recommendation. For other `stop` decisions, follow the stated reason and pause delegation. For `refresh_catalog`, ask for a catalog refresh before retrying.
+- For `direct`, work in the current thread. For `manual`, show the recommendation. For other `stop` decisions, follow the stated reason and pause delegation. For `refresh_catalog`, use the `relay-catalog-refresh` skill if it is available; otherwise ask the user to refresh the catalog before retrying.
 - If the Relay tools are unavailable, continue in the current thread within its permissions and say routing was skipped.
 ```
 
-In fresh T3 test threads, ask Codex and Claude to identify the instruction already loaded and confirm the two tools are visible. Keep the question free of the heading and tool names so the reply can demonstrate that each client loaded the rule.
+In fresh T3 test threads, ask Codex, Claude, and OpenCode to identify the instruction already loaded and confirm the two tools are visible. Keep the question free of the heading and tool names so the reply can demonstrate that each client loaded the rule.
 
 ## Use and verify
 
-Import the T3 catalog from your own shell with `relay catalog import` before using the tools. Use the same state directory, host ID (the default is `local`), and checkout root. Catalogs expire after seven days. Reimport sooner if `relay check` reports a client version change or Relay asks for a refresh after a rejected dispatch. Use the [catalog refresh skill](../../skills/relay-catalog-refresh/SKILL.md) in T3 or follow the [manual catalog procedure](t3-live-checks.md#manual-procedure).
+Import the T3 catalog before using the tools. Use the same state directory, host ID (the default is `local`), and checkout root. Catalogs expire after seven days. Reimport sooner if `relay_check` reports an expired catalog or a changed client version or Relay returns `refresh_catalog` after a rejected dispatch. Use the [catalog refresh skill](../../skills/relay-catalog-refresh/SKILL.md) in T3. It calls `relay_check` and `orchestrator_capabilities`, saves the unchanged JSON to a temporary directory, imports it through `$HOME/.local/share/relay/current/dist/cli/main.js` with the user policy, default state directory, and checkout root, searches and imports only the listed model IDs, calls `relay_check` again, and deletes its temporary files. It never calls `delegate_task` or edits the JSON or database. If the skill is unavailable, follow the [manual catalog procedure](t3-live-checks.md#manual-procedure) from your own shell.
 
 | Tool | Arguments |
 |---|---|
@@ -78,7 +97,7 @@ Import the T3 catalog from your own shell with `relay catalog import` before usi
 | `relay_report` | `decisionId` and `report`, with the same report object the CLI reads from stdin |
 | `relay_status` | Empty object |
 
-Use absolute paths to the allowlisted checkout roots for project inputs. The server uses a shared checkout for read tasks because testing Git cleanliness can invoke a checkout's configured clean filters. Shared readers and writers use Relay's existing slot rules. An explicit worktree request for a write still works. Both clients share provider disable times and can see and report decisions for any allowlisted project.
+Use absolute paths to the allowlisted checkout roots for project inputs. The server uses a shared checkout for read tasks because testing Git cleanliness can invoke a checkout's configured clean filters. Shared readers and writers use Relay's existing slot rules. An explicit worktree request for a write still works. The clients share provider disable times and can see and report decisions for any allowlisted project.
 
 Open new test threads in T3. Check that both Codex permission modes (`auto-accept-edits` and `auto`) and Claude can see the tools. In each, call `relay_check` and check for a healthy state and a fresh catalog. Make one agreed read-only route, confirm its decision appears in `relay_status`, and send one final report with `sequence: 1` and `attempt: 1` after verifying the outcome. Verify the slot is released. The offline stdio test covers parallel route requests with two server processes sharing one state directory.
 

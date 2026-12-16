@@ -15,6 +15,10 @@ node /Users/sergeybendak/Documents/projects/relay/dist/cli/main.js check \
   --state-dir "$STATE"
 ```
 
+## Catalog refresh skill
+
+For a normal refresh, use the [relay-catalog-refresh skill](../../skills/relay-catalog-refresh/SKILL.md) installed into the Claude Code and Codex user skill directories by `scripts/install.sh`. It triggers when the user asks to refresh the Relay catalog, when Relay returns `refresh_catalog`, or when `relay_check` reports an expired catalog or a changed client version. It calls `relay_check`, calls `orchestrator_capabilities` once without a search, saves the unchanged JSON to a new temporary directory, imports it through `$HOME/.local/share/relay/current/dist/cli/main.js` with the user policy, the default state directory, and the checkout root, searches and imports only the IDs in the import result's `search` array, calls `relay_check` again, and deletes the temporary files it created. It never calls `delegate_task`, never edits the JSON or the database, and stops with the exact error if an import fails. If `orchestrator_capabilities` is unavailable, it says that a T3 thread is required.
+
 ## Scripted procedure
 
 `scripts/live-check.sh` wraps the live procedure below. `prepare` builds the project, runs `relay check`, and prints the one instruction for the T3 thread. After that thread saves `capabilities.json`, `run` imports it (and any `search-<MODEL>.json` files), then prints the models with their efforts and the five recommendations. The files live in `$TMPDIR/relay-live`, or in `$RELAY_LIVE_DIR` if set.

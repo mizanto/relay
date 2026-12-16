@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { resolveRequest, selectRoute } from "../core/route.ts";
+import { selectRoute } from "../core/route.ts";
 import type { Policy } from "../core/policy.ts";
-import { requestSchema, type CategoryRequest, type Decision, type Request } from "../core/types.ts";
+import { requestSchema, type Decision, type Request } from "../core/types.ts";
 import { boundRefresh, defaultHost, explicitCatalog, routingCatalog, storedCatalog, type CatalogSource, type RefreshHint } from "./catalog-source.ts";
 import { resolveCheckout, type Checkout } from "./checkout.ts";
 import { gateDelegation } from "./delegation.ts";
@@ -29,16 +29,10 @@ export function parseRequest(input: unknown): Request {
   }
   return request.data;
 }
+
+
 function decisionResult(decision: Decision, decisionId = randomUUID(), extra: object = {}) {
   return { decisionId, ...decision, ...extra };
-}
-
-function profileFields(request: Request, resolved: CategoryRequest) {
-  return "profile" in request ? { profile: request.profile, category: resolved.category } : {};
-}
-
-function invalidRequest(policy: Policy): Decision {
-  return { action: "stop", reasons: ["invalid_request"], excluded: [], policyVersion: policy.version };
 }
 
 function routeOptions(args: string[]) {
@@ -71,11 +65,12 @@ type Retry = "changed" | "fingerprint";
  * clock and the checkout. It then accepts the preparation only if no shared writer took or released the
  * checkout since it began. Otherwise it prepares again. `delegate` is returned only after the slot is stored.
  */
-export function decideRoute(input: RouteInput, checkout: Checkout,
-  onRecommendation?: (decision: Decision, resolved: CategoryRequest) => void): RouteOutput {
+export function decideRoute(input: RouteInput, checkout: Checkout, onRecommendation?: (decision: Decision) => void): RouteOutput {
   const { policyPath, request, explicit, host, directory, id } = input;
   const hostsPath = join(dirname(policyPath), "hosts.toml");
   const scope = { host, projectId: checkout.id };
+  const category = (policy: Policy) => Object.hasOwn(policy.tasks, request.category) ? request.category : "unknown";
+
   for (let round = 0; round < ROUNDS; round++) {
     // The epoch is read first, so the isolation check and the fingerprint below are at least as new as it.
     const epoch = withState(directory, (state) => state.epoch(checkout.id));
@@ -101,11 +96,9 @@ export function decideRoute(input: RouteInput, checkout: Checkout,
         if (policy.limits.max_children !== prepared.limits.max_children
             || current.id !== checkout.id || current.path !== checkout.path) return { retry: "changed" };
 
-        const resolved = resolveRequest(policy, request);
-        if (!resolved) return { decision: invalidRequest(policy), extra: {} };
         const source = explicit ?? storedCatalog(state, scope);
         const catalog = source.catalog && routingCatalog(source.catalog, hosts, current, now);
-        const selected = selectRoute({ policy, request: resolved, catalog, now,
+        const selected = selectRoute({ policy, request, catalog, now,
           availability: { disabledUntil: state.disabledUntil(now) } });
         const bounded = boundRefresh(state, scope, selected, { ...source, catalog }, policy, now);
         let recommendation = bounded.decision;
@@ -113,17 +106,15 @@ export function decideRoute(input: RouteInput, checkout: Checkout,
           recommendation = { action: "stop", reasons: ["worktree_unavailable"], excluded: recommendation.excluded,
             policyVersion: recommendation.policyVersion };
         }
-        onRecommendation?.(recommendation, resolved);
-        const gated = gateDelegation({ decision: recommendation, hosts, checkout, request: resolved, catalog,
+        onRecommendation?.(recommendation);
+        const gated = gateDelegation({ decision: recommendation, hosts, checkout, request, catalog,
           decisionId: id, attempt: 1, isolation: launch?.isolation ?? "shared", now });
         if (gated.decision.action === "delegate" && fingerprint === undefined && needsFingerprint(checkout, launch?.reservation)) {
           return { retry: "fingerprint" };
         }
-        const category = Object.hasOwn(policy.tasks, resolved.category) ? resolved.category : "unknown";
-        const decision = state.recordDecision({ id, checkout, now, reservation: launch?.reservation, request: resolved,
-          category, decision: gated.decision, fingerprint: fingerprint ?? undefined });
+        const decision = state.recordDecision({ id, checkout, now, reservation: launch?.reservation, request,
+          category: category(policy), decision: gated.decision, fingerprint: fingerprint ?? undefined });
         return { decision, extra: {
-          ...profileFields(request, resolved),
           ...(bounded.hint ? { refresh: bounded.hint satisfies RefreshHint } : {}),
           ...(gated.dispatch && decision.route && decision.action === "delegate" ? { dispatch: gated.dispatch } : {}),
           ...(gated.dispatch && decision.route && decision.action === "manual" ? { dispatch: gated.dispatch, dispatchPreview: true } : {}),
@@ -153,48 +144,37 @@ export function routeRequest(request: Request, options: RouteOptions) {
   } catch (error) {
     return { result: decisionResult({ action: "stop", reasons: ["invalid_policy"], excluded: [] }), error };
   }
-  const resolved = resolveRequest(policy, request);
-  const profileError = () => new Error("Invalid request: unknown profile");
-  if (!resolved) return { result: decisionResult(invalidRequest(policy)), error: profileError() };
 
   const explicit = options.catalogPath ? explicitCatalog(options.catalogPath) : undefined;
   const hosts = readHostConfig(join(dirname(options.policyPath), "hosts.toml"));
   const id = randomUUID();
-  let fields = profileFields(request, resolved);
-  const resultFor = (decision: Decision, extra = {}) => decisionResult(decision, id, { ...fields, ...extra });
   let checkout;
   try {
     checkout = resolveCheckout(request.project);
   } catch {
-    return { result: resultFor({ action: "stop", reasons: ["checkout_unavailable"], excluded: [] }) };
+    return { result: decisionResult({ action: "stop", reasons: ["checkout_unavailable"], excluded: [] }, id) };
   }
   if (options.allowsCheckout && !options.allowsCheckout(checkout)) {
-    return { result: resultFor({ action: "stop", reasons: ["project_not_allowed"], excluded: [] }) };
+    return { result: decisionResult({ action: "stop", reasons: ["project_not_allowed"], excluded: [] }, id) };
   }
   let recommendation: Decision | undefined;
   try {
     const { decision, extra } = decideRoute({ ...options, request, explicit, id },
-      checkout, (value, current) => {
-        recommendation = value;
-        fields = profileFields(request, current);
-      });
-    if (decision.reasons.includes("invalid_request")) {
-      return { result: decisionResult(decision, id), error: profileError() };
-    }
-    return { result: resultFor(decision, extra) };
+      checkout, (value) => { recommendation = value; });
+    return { result: decisionResult(decision, id, extra) };
   } catch (error) {
     // No state was stored. Direct work can still proceed.
     const now = Date.now();
     const catalog = explicit?.catalog && routingCatalog(explicit.catalog, hosts, checkout, now);
-    const local = recommendation ?? selectRoute({ policy, request: resolved, catalog, now });
+    const local = recommendation ?? selectRoute({ policy, request, catalog, now });
     if (local.action === "direct") {
-      return { result: resultFor({ ...local, reasons: [...local.reasons, "state_unavailable"] }) };
+      return { result: decisionResult({ ...local, reasons: [...local.reasons, "state_unavailable"] }, id) };
     }
     const reason = error instanceof StateError ? error.message : "state_unavailable";
     if (local.reasons.includes("unknown_category")) {
-      return { result: resultFor({ ...local, reasons: [...local.reasons, reason] }) };
+      return { result: decisionResult({ ...local, reasons: [...local.reasons, reason] }, id) };
     }
-    return { result: resultFor({ action: "stop", reasons: [reason], excluded: [] }) };
+    return { result: decisionResult({ action: "stop", reasons: [reason], excluded: [] }, id) };
   }
 }
 

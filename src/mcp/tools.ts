@@ -8,28 +8,12 @@ import { readHostConfig } from "../cli/host-config.ts";
 import { reportResult, reportSchema } from "../cli/report.ts";
 import { routeRequest } from "../cli/route.ts";
 import { decisionId, failureResult, readStatus } from "../cli/status.ts";
-import { complexitySchema } from "../core/policy.ts";
-import { requestFields, requestSchema } from "../core/types.ts";
+import { requestSchema, type Request } from "../core/types.ts";
 
 type Settings = { policyPath: string; directory: string; host: string };
 
-const classification = z.string().min(1).optional();
-/**
- * Advertises one flat object, because some clients reject a tool whose root schema is a union.
- * The refinement accepts exactly one classification form. Don't pipe this into `requestSchema`: a Zod pipe
- * into a union accepts unknown fields.
- */
-export const routeInput = z.strictObject({
-  category: classification.describe("Policy category ID. Omit it when sending profile."),
-  profile: classification.describe("Experimental task role. Requires complexity and excludes category."),
-  complexity: complexitySchema.optional().describe("Required with profile. Omit it when sending category."),
-  ...requestFields,
-}).refine(({ category, profile, complexity }) => category === undefined
-  ? profile !== undefined && complexity !== undefined
-  : profile === undefined && complexity === undefined,
-{ error: "Send either category, or profile with complexity" });
 export const reportInput = z.strictObject({ decisionId, report: z.union([reportSchema, t3ReportSchema]) });
-export const checkInput = z.strictObject({ project: requestFields.project.optional() });
+export const checkInput = z.strictObject({ project: requestSchema.shape.project.optional() });
 export const statusInput = z.strictObject({});
 
 function canonical(path: string): string | undefined {
@@ -58,9 +42,8 @@ export function relayTools(settings: Settings) {
   const allowsProjectId = (id: string) => allowedProjects().some((path) => projectId(path) === id);
   const allowsCheckout = ({ path }: { path: string }) => allowsProject(path);
   return {
-    route(input: z.infer<typeof routeInput>) {
+    route(request: Request) {
       try {
-        const request = requestSchema.parse(input);
         if (!allowsProject(request.project)) return projectDenied();
         const { result, error } = routeRequest(request, {
           ...settings,

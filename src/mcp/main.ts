@@ -6,7 +6,8 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { defaultHost } from "../cli/catalog-source.ts";
 import { readPolicy } from "../cli/policy-file.ts";
 import { defaultStateDirectory } from "../cli/state.ts";
-import { checkInput, relayTools, reportInput, routeInput, statusInput } from "./tools.ts";
+import { requestSchema } from "../core/types.ts";
+import { checkInput, relayTools, reportInput, statusInput } from "./tools.ts";
 
 function start() {
   const { values } = parseArgs({
@@ -25,22 +26,17 @@ function start() {
   const tools = relayTools({ policyPath, directory, host });
   const server = new McpServer({ name: "relay", version });
   let routeDescription = "Store a routing decision for an allowlisted T3 project and return its dispatch arguments when eligible.";
-  routeDescription += " Send either category or profile with complexity (simple, normal, or complex).";
   try {
-    const policy = readPolicy(policyPath);
-    const categories = Object.keys(policy.tasks);
+    const categories = Object.keys(readPolicy(policyPath).tasks);
     routeDescription += ` Valid category IDs: ${categories.join(", ")}.`;
-    const profiles = Object.entries(policy.profiles ?? {});
-    if (profiles.length > 0) {
-      routeDescription += "\nExperimental profiles:\n" + profiles.map(([name, { description, simple, normal, complex }]) =>
-        `${name}: ${description} (simple=${simple}, normal=${normal}, complex=${complex})`).join("\n");
-    }
+    routeDescription += " Use analyze_documents for research in outside sources as well as supplied documents. "
+      + "Use routine_review to check a change or its tests, and verify_review_findings only to confirm findings that a review already reported.";
   } catch {
     // Calls report invalid_policy if the policy is still unreadable.
   }
   server.registerTool("relay_route", {
     description: routeDescription,
-    inputSchema: routeInput,
+    inputSchema: requestSchema,
   }, tools.route);
   server.registerTool("relay_report", {
     description: "Apply the next report to a Relay decision and return its updated routing action. "

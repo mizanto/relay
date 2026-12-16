@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -83,41 +83,31 @@ test("reports are ordered, idempotent and keep slots across fallback and escalat
   assert.equal(f.sql("SELECT count(*) AS total FROM attempts WHERE kind = 'started'")?.total, 2);
 });
 
-for (const scenario of ["policy", "request", "profile"] as const) {
-  test(`quality failure rejects changed ${scenario} without consuming its sequence or slot`, (t) => {
+for (const scenario of ["changed policy", "changed request", "unreadable policy"] as const) {
+  test(`quality failure rejects ${scenario} without consuming its sequence or slot`, (t) => {
     const f = fixture(t);
     assert.equal(f.report(1, 1, "started").action, "wait");
     const policy = readFileSync(f.policy, "utf8");
-    const { category: _category, ...common } = f.request;
-    const request = scenario === "request" ? { ...f.request, risk: "high" }
-      : scenario === "profile" ? { ...common, profile: "unknown-profile", complexity: "normal" } : f.request;
-    if (scenario === "policy") writeFileSync(f.policy, policy.replace(/^version = ".*"/m, 'version = "changed"'));
+    const request = scenario === "changed request" ? { ...f.request, risk: "high" } : f.request;
+    const backup = `${f.policy}.backup`;
+    if (scenario === "changed policy") writeFileSync(f.policy, policy.replace(/^version = ".*"/m, 'version = "changed"'));
+    if (scenario === "unreadable policy") renameSync(f.policy, backup);
     const lifecycle = f.sql("SELECT data FROM lifecycles")?.data;
     const slots = f.cli(["status"]).slots;
-    const reason = scenario === "policy" ? "report_policy_changed"
-      : scenario === "request" ? "report_context_mismatch" : "report_context_invalid";
+    const reason = scenario === "changed policy" ? "report_policy_changed"
+      : scenario === "changed request" ? "report_context_mismatch" : "report_context_invalid";
     assert.deepEqual(f.report(2, 1, "quality_failure", { request }), { action: "stop", reason });
     assert.equal(f.sql("SELECT data FROM lifecycles")?.data, lifecycle);
     assert.deepEqual(f.cli(["status"]).slots, slots);
     assert.equal(f.sql("SELECT count(*) AS total FROM reports WHERE sequence = 2")?.total, 0);
-    if (scenario === "policy") writeFileSync(f.policy, policy);
+    if (scenario === "changed policy") writeFileSync(f.policy, policy);
+    if (scenario === "unreadable policy") renameSync(backup, f.policy);
     const retry = f.report(2, 1, "quality_failure", { request: f.request });
     assert.equal(retry.action, "delegate");
     assert.equal(retry.route.source, "escalation");
     assert.equal(f.cli(["status"]).slots.length, 1);
   });
 }
-
-test("quality failure accepts an equivalent profile request and escalates", (t) => {
-  const f = fixture(t);
-  assert.equal(f.report(1, 1, "started").action, "wait");
-  const { category: _category, ...common } = f.request;
-  const result = f.report(2, 1, "quality_failure", {
-    request: { ...common, profile: "engineer", complexity: "normal" },
-  });
-  assert.equal(result.action, "delegate");
-  assert.equal(result.route.source, "escalation");
-});
 
 test("quality failure closes a changed shared read checkout without escalation", (t) => {
   const f = fixture(t, "read");

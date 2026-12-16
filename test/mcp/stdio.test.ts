@@ -82,8 +82,7 @@ verified_on = ${verified}
   const list = (await first.request("tools/list")).result.tools;
   assert.deepEqual(list.map(({ name }: { name: string }) => name).sort(),
     ["relay_check", "relay_report", "relay_route", "relay_status"]);
-  const currentPolicy = readPolicy(policy);
-  const categories = Object.keys(currentPolicy.tasks);
+  const categories = Object.keys(readPolicy(policy).tasks);
   assert.equal(categories.length, 36);
   const { description, inputSchema } = list.find(({ name }: { name: string }) => name === "relay_route");
   for (const category of categories) assert.ok(description.split(/\W+/).includes(category), category);
@@ -92,19 +91,18 @@ verified_on = ${verified}
     // Some clients reject a tool whose root schema is a union or drop its fields.
     for (const keyword of ["anyOf", "oneOf", "allOf"]) assert.ok(!(keyword in schema), `${name}: ${keyword}`);
   }
-  for (const field of ["category", "profile", "complexity"]) {
-    assert.ok(field in inputSchema.properties, field);
-    assert.ok(!inputSchema.required.includes(field), field);
-  }
-  assert.deepEqual(inputSchema.properties.complexity.enum, ["simple", "normal", "complex"]);
-  assert.deepEqual([...inputSchema.required].sort(), ["access", "depth", "needs", "project", "risk", "size"]);
+  assert.deepEqual([...inputSchema.required].sort(), ["access", "category", "depth", "needs", "project", "risk", "size"]);
   assert.equal(inputSchema.additionalProperties, false);
-  for (const [profile, { description: summary, normal }] of Object.entries(currentPolicy.profiles ?? {})) {
-    assert.ok(description.includes(profile), profile);
-    assert.ok(description.includes(summary), summary);
-    assert.ok(description.includes(`normal=${normal}`), normal);
+  assert.ok(!("profile" in inputSchema.properties));
+  assert.ok(!("complexity" in inputSchema.properties));
+  const hints = [
+    "Use analyze_documents for research in outside sources as well as supplied documents.",
+    "Use routine_review to check a change or its tests, and verify_review_findings only to confirm findings that a review already reported.",
+  ];
+  for (const hint of hints) {
+    for (const category of hint.match(/\b\w+_\w+\b/g)!) assert.ok(categories.includes(category), category);
   }
-  assert.equal(Object.keys(currentPolicy.profiles ?? {}).length, 7);
+  assert.ok(description.endsWith(`Valid category IDs: ${categories.join(", ")}. ${hints.join(" ")}`));
   const check = await first.result("relay_check", { project });
   assert.equal(check.ok, true);
   assert.ok(check.checks.some(({ name, status }: { name: string; status: string }) => name === "state" && status === "ok"));
@@ -127,16 +125,13 @@ verified_on = ${verified}
   assert.equal(lifecycle.get(unknown.decisionId), undefined);
 
   const { category: _category, ...common } = request;
-  const byProfile = { ...common, profile: "engineer", complexity: "normal" };
   const count = (table: "decisions" | "lifecycles") => db.prepare(`SELECT count(*) AS total FROM ${table}`).get()?.total;
   const decisionCount = count("decisions");
   const lifecycleCount = count("lifecycles");
   for (const invalid of [
-    { ...byProfile, profile: "unknown", depth: 1, manualSelection: true },
     common,
-    { ...common, complexity: "normal" },
-    { ...common, profile: "engineer" },
-    { ...byProfile, category: "implement_feature" },
+    { ...common, profile: "engineer", complexity: "normal" },
+    { ...request, profile: "engineer" },
     { ...request, complexity: "normal" },
   ]) {
     const response = await first.call("relay_route", invalid);
@@ -145,10 +140,6 @@ verified_on = ${verified}
       { input: JSON.stringify(invalid), encoding: "utf8" });
     assert.equal(cliResult.status, 1, cliResult.stdout);
     assert.match(cliResult.stderr, /Invalid request/i);
-    if ("profile" in invalid && invalid.profile === "unknown") {
-      assert.deepEqual(response.structuredContent.reasons, ["invalid_request"]);
-      assert.deepEqual(JSON.parse(cliResult.stdout).reasons, ["invalid_request"]);
-    }
   }
   assert.equal(count("decisions"), decisionCount);
   assert.equal(count("lifecycles"), lifecycleCount);
@@ -170,31 +161,6 @@ verified_on = ${verified}
     },
   }), { action: "close", reason: "passed", observedModel: "confirmed" });
   assert.deepEqual((await second.result("relay_status")).slots, []);
-
-  const roleDecision = await first.result("relay_route", byProfile);
-  assert.equal(roleDecision.action, "delegate");
-  assert.equal(roleDecision.profile, "engineer");
-  assert.equal(roleDecision.category, "implement_feature");
-  assert.equal(db.prepare("SELECT category FROM decisions WHERE id = ?").get(roleDecision.decisionId)?.category,
-    roleDecision.category);
-  assert.deepEqual(roleDecision.route, winner.route);
-  const escalation = await second.result("relay_report", {
-    decisionId: roleDecision.decisionId, report: {
-      sequence: 1, attempt: 1, kind: "t3_result", check: "failed", request: byProfile,
-      result: { status: "completed", executedModel: roleDecision.route.model },
-    },
-  });
-  assert.equal(escalation.action, "delegate");
-  assert.equal(escalation.reason, "quality_failure");
-  assert.equal(escalation.route.source, "escalation");
-  assert.equal(escalation.route.model, winner.route.model);
-  assert.equal(escalation.route.effort, "high");
-  assert.equal((await second.result("relay_report", { decisionId: roleDecision.decisionId,
-    report: { sequence: 2, attempt: 2, kind: "cancelled" } })).reason, "cancelled");
-
-  const local = JSON.parse(execFileSync(process.execPath, [cli, "route", ...args],
-    { input: JSON.stringify({ ...byProfile, depth: 1 }), encoding: "utf8" }));
-  assert.deepEqual([local.action, local.profile, local.category], ["direct", "engineer", "implement_feature"]);
 
   const reader = await first.result("relay_route", { ...request, access: "read", category: "routine_review" });
   assert.equal(reader.action, "delegate");
@@ -246,7 +212,7 @@ test("stdio starts with an unreadable policy and reports invalid_policy on route
   writeFileSync(join(root, "hosts.toml"), `allowed_projects = [${JSON.stringify(root)}]\n`);
   const client = await connect(t, ["--policy", join(root, "missing.toml"), "--state-dir", join(root, "state")]);
   const response = await client.call("relay_route", {
-    profile: "reviewer", complexity: "normal", size: "normal", risk: "normal", access: "read", needs: [], project: root, depth: 0,
+    category: "routine_review", size: "normal", risk: "normal", access: "read", needs: [], project: root, depth: 0,
   });
   assert.equal(response.isError, true);
   assert.equal(response.structuredContent.action, "stop");

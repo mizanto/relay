@@ -7,8 +7,8 @@ import { nextAttempt } from "../core/attempts.ts";
 import { normalizeT3Report, observeModel, t3ReportSchema } from "../adapters/t3/outcome.ts";
 import type { Dispatch } from "../adapters/t3/dispatch.ts";
 import type { HostConfig } from "../core/billing.ts";
-import { inspectCandidates, resolveRequest, type RouteContext } from "../core/route.ts";
-import { catalogObservedFor, requestSchema, type CategoryRequest, type Decision, type Request, type ResolvedRoute } from "../core/types.ts";
+import { inspectCandidates, type RouteContext } from "../core/route.ts";
+import { catalogObservedFor, requestSchema, type Decision, type ResolvedRoute } from "../core/types.ts";
 import { resolveCheckout, type Checkout } from "./checkout.ts";
 import { fingerprintCheckout } from "./git-fingerprint.ts";
 import { readHostConfig } from "./host-config.ts";
@@ -39,9 +39,7 @@ type Result = {
   action: string; reason: string; attempt?: number; route?: ResolvedRoute; reasons?: string[];
   dispatch?: Dispatch; dispatchPreview?: true; observedModel?: string;
 };
-type Context = Omit<RouteContext, "availability" | "request"> & {
-  request: CategoryRequest; hosts: HostConfig; checkout: Checkout;
-};
+type Context = Omit<RouteContext, "availability"> & { hosts: HostConfig; checkout: Checkout };
 
 const stop = (reason: string): Result => ({ action: "stop", reason });
 const finalOutcomes: Report["kind"][] = ["passed", "quality_failure", "unavailable", "model_mismatch"];
@@ -220,7 +218,6 @@ function replay(state: State, id: string, stored: Result, report: Report, loadCo
     const now = Date.now();
     const context = { ...loadContext(report.request, checkout, now, state), now };
     if (context.policy.version !== lifecycle.policyVersion) return hold("report_policy_changed");
-    if (requestHash(context.request, checkout.id) !== lifecycle.requestHash) return hold("report_context_mismatch");
     const inputs = { ...context, availability: { disabledUntil: state.disabledUntil(now) } };
     const { routes, excluded, refresh: refreshReason } = inspectCandidates(inputs, [stored.route]);
     if (refreshReason) return hold(refreshReason);
@@ -245,7 +242,7 @@ type ReportSnapshot = {
   observed?: Lifecycle["observedModel"];
 };
 
-type Loader = (request: Request, checkout: Checkout, now: number, state?: State) => Omit<Context, "now">;
+type Loader = (request: Context["request"], checkout: Checkout, now: number, state?: State) => Omit<Context, "now">;
 type Extra = { executed?: string | null; reason?: string };
 
 function reportSnapshot(state: State, id: string, report: Report, digest: string, extra: Extra,
@@ -281,9 +278,10 @@ function processReport(directory: string, id: string, report: Report, loadContex
   if ("request" in report) {
     try {
       const checkout = resolveCheckout(report.request.project);
-      if (checkout.id !== snapshot.slot.checkoutId) return stop("report_context_mismatch");
+      if (checkout.id !== snapshot.slot.checkoutId || requestHash(report.request, checkout.id) !== snapshot.lifecycle.requestHash) {
+        return stop("report_context_mismatch");
+      }
       context = loadContext(report.request, checkout, Date.now());
-      if (requestHash(context.request, checkout.id) !== snapshot.lifecycle.requestHash) return stop("report_context_mismatch");
       if (context.policy.version !== snapshot.lifecycle.policyVersion) return stop("report_policy_changed");
     } catch {
       return stop("report_context_invalid");
@@ -309,7 +307,6 @@ function processReport(directory: string, id: string, report: Report, loadContex
         const checkout = resolveCheckout(report.request.project);
         if (checkout.id !== slot.checkoutId) return stop("report_context_mismatch");
         context = loadContext(report.request, checkout, now, state);
-        if (requestHash(context.request, checkout.id) !== lifecycle.requestHash) return stop("report_context_mismatch");
         if (context.policy.version !== lifecycle.policyVersion) return stop("report_policy_changed");
       } catch {
         return stop("report_context_invalid");
@@ -370,10 +367,7 @@ export function reportResult(id: string, input: unknown, options: ReportOptions)
         : held ? storedCatalog(held, scope) : withState(directory, (state) => storedCatalog(state, scope));
       const hosts = readHostConfig(join(dirname(policyPath), "hosts.toml"));
       const catalog = source.catalog && routingCatalog(source.catalog, hosts, checkout, now);
-      const policy = readPolicy(policyPath);
-      const resolved = resolveRequest(policy, request);
-      if (!resolved) throw new Error("Invalid request: unknown profile");
-      return { request: resolved, policy, catalog, checkout, hosts };
+      return { request, policy: readPolicy(policyPath), catalog, checkout, hosts };
     }, extra, allowsProjectId);
   } catch (error) {
     return failureResult(error, "invalid_arguments");

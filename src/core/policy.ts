@@ -3,7 +3,6 @@ import { z } from "zod";
 export const effortSchema = z.enum(["low", "medium", "high"]);
 export type Effort = z.infer<typeof effortSchema>;
 export const effortRank: Record<Effort, number> = { low: 0, medium: 1, high: 2 };
-export const complexitySchema = z.enum(["simple", "normal", "complex"]);
 
 const id = z.string().regex(/^[a-z][a-z0-9._-]*$/);
 const name = z.string().min(1);
@@ -24,13 +23,6 @@ const policySchema = z.strictObject({
     model: name,
     max_effort: effortSchema,
   })),
-  // Category-only policies remain valid.
-  profiles: z.record(id, z.strictObject({
-    description: name,
-    simple: id,
-    normal: id,
-    complex: id,
-  })).optional(),
   tasks: z.record(id, z.strictObject({
     row: z.int().positive(),
     label: name,
@@ -44,13 +36,6 @@ const policySchema = z.strictObject({
   const issue = (path: Array<string | number>, message: string) => {
     context.addIssue({ code: "custom", path, message });
   };
-  for (const [profile, mapping] of Object.entries(policy.profiles ?? {})) {
-    for (const complexity of complexitySchema.options) {
-      if (!Object.hasOwn(policy.tasks, mapping[complexity])) {
-        issue(["profiles", profile, complexity], "Unknown task category");
-      }
-    }
-  }
   for (const [id, role] of Object.entries(policy.roles)) {
     if (!Object.hasOwn(policy.providers, role.provider)) {
       issue(["roles", id, "provider"], "Unknown provider");

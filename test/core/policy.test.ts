@@ -1,26 +1,26 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { parse } from "smol-toml";
 import { readPolicy } from "../../src/cli/policy-file.ts";
 import { parsePolicy } from "../../src/core/policy.ts";
 
-const policy = readPolicy(new URL("../../config/policy.toml", import.meta.url));
+const policyFile = new URL("../../config/policy.toml", import.meta.url);
+const policy = readPolicy(policyFile);
 
 test("validates the portable policy", () => {
   assert.deepEqual(parsePolicy(policy), policy);
 });
 
-test("accepts a legacy category-only policy", () => {
-  const { profiles: _profiles, ...legacy } = policy;
-  assert.deepEqual(parsePolicy(legacy), legacy);
-});
-
-test("rejects a profile that refers to a missing task category", () => {
-  const input = {
-    ...policy,
-    profiles: { reviewer: { description: "Review work", simple: "routine_review",
-      normal: "missing_category", complex: "in_depth_review" } },
-  };
-  assert.throws(() => parsePolicy(input), { message: /profiles\.reviewer\.normal/ });
+test("rejects a policy with a task profile", () => {
+  const input = parse(readFileSync(policyFile, "utf8") + `
+[profiles.reviewer]
+description = "Review work"
+simple = "routine_review"
+normal = "routine_review"
+complex = "in_depth_review"
+`);
+  assert.throws(() => parsePolicy(input), { message: /profiles/ });
 });
 
 test("reports invalid references and hard limits with field paths", () => {

@@ -1,4 +1,4 @@
-import type { Catalog, CategoryRequest, ResolvedRoute } from "../../core/types.ts";
+import type { Catalog, Request, ResolvedRoute } from "../../core/types.ts";
 import { allowsModelId, driverForProvider } from "./drivers.ts";
 
 export type Dispatch = {
@@ -16,7 +16,7 @@ const readRoles: Array<[RegExp, Dispatch["role"]]> = [
   [/find|explore|analy|debug|extract|documentation|logs|performance|dependencies|compact/, "research"],
 ];
 
-function taskRole(request: CategoryRequest): Dispatch["role"] {
+function taskRole(request: Request): Dispatch["role"] {
   if (/test/.test(request.category)) return "test";
   if (request.access === "write") return "implementation";
   return readRoles.find(([pattern]) => pattern.test(request.category))?.[1] ?? "general";
@@ -34,7 +34,7 @@ export function catalogModel(catalog: Catalog | undefined, route: ResolvedRoute)
  * The same decision and attempt always give the same `clientRequestId`, and a new attempt gives a new one.
  */
 export function buildDispatch(input: {
-  route: ResolvedRoute; request: CategoryRequest; catalog?: Catalog; decisionId: string; attempt: number;
+  route: ResolvedRoute; request: Request; catalog?: Catalog; decisionId: string; attempt: number;
   isolation: Dispatch["isolation"];
 }): Dispatch | undefined {
   const { route, request, decisionId, attempt, isolation } = input;

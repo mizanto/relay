@@ -7,7 +7,6 @@ import { requestSchema } from "../../src/core/types.ts";
 
 const [directory, policyPath, catalogPath, id] = process.argv.slice(2) as [string, string, string, string];
 const request = requestSchema.parse(JSON.parse(process.argv[6]!));
-if (!("category" in request)) throw new Error("Expected a category request");
 const policy = readPolicy(policyPath);
 const catalog = readCatalog(catalogPath);
 const now = Date.now();

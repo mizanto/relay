@@ -103,7 +103,9 @@ export function selectRoute(inputs: Inputs): Decision {
 
   if (request.depth >= policy.limits.max_depth) return decide("direct", ["depth_limit"]);
   if (request.manualSelection) return decide("manual", ["user_selected_route"]);
-  if (!Object.hasOwn(policy.tasks, request.category)) return decide("direct", ["unknown_category"]);
+  if (!Object.hasOwn(policy.tasks, request.category)) {
+    return { ...decide("stop", ["unknown_category"]), categories: Object.keys(policy.tasks) };
+  }
   if (request.size === "small" && request.risk === "low" && !request.independentFrom) {
     return decide("direct", ["small_low_risk"]);
   }

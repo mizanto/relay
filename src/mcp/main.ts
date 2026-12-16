@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { defaultHost } from "../cli/catalog-source.ts";
+import { readPolicy } from "../cli/policy-file.ts";
 import { defaultStateDirectory } from "../cli/state.ts";
 import { requestSchema } from "../core/types.ts";
 import { checkInput, relayTools, reportInput, statusInput } from "./tools.ts";
@@ -24,12 +25,20 @@ function start() {
   const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   const tools = relayTools({ policyPath, directory, host });
   const server = new McpServer({ name: "relay", version });
+  let routeDescription = "Store a routing decision for an allowlisted T3 project and return its dispatch arguments when eligible.";
+  try {
+    const categories = Object.keys(readPolicy(policyPath).tasks);
+    routeDescription += ` Valid category IDs: ${categories.join(", ")}.`;
+  } catch {
+    // Calls report invalid_policy if the policy is still unreadable.
+  }
   server.registerTool("relay_route", {
-    description: "Store a routing decision for an allowlisted T3 project and return its dispatch arguments when eligible.",
+    description: routeDescription,
     inputSchema: requestSchema,
   }, tools.route);
   server.registerTool("relay_report", {
-    description: "Apply the next report to a Relay decision and return its updated routing action.",
+    description: "Apply the next report to a Relay decision and return its updated routing action. "
+      + 'To decline a proposed attempt and free its slot, report kind "cancelled" with the next sequence and that attempt number.',
     inputSchema: reportInput,
   }, tools.report);
   server.registerTool("relay_status", {

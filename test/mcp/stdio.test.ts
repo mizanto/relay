@@ -4,8 +4,11 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { readPolicy } from "../../src/cli/policy-file.ts";
 
 const cli = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
 const mcp = fileURLToPath(new URL("../../dist/mcp/main.js", import.meta.url));
@@ -79,6 +82,10 @@ verified_on = ${verified}
   const list = (await first.request("tools/list")).result.tools;
   assert.deepEqual(list.map(({ name }: { name: string }) => name).sort(),
     ["relay_check", "relay_report", "relay_route", "relay_status"]);
+  const categories = Object.keys(readPolicy(policy).tasks);
+  assert.equal(categories.length, 36);
+  const description = list.find(({ name }: { name: string }) => name === "relay_route").description;
+  for (const category of categories) assert.ok(description.split(/\W+/).includes(category), category);
   const check = await first.result("relay_check", { project });
   assert.equal(check.ok, true);
   assert.ok(check.checks.some(({ name, status }: { name: string; status: string }) => name === "state" && status === "ok"));
@@ -89,6 +96,15 @@ verified_on = ${verified}
   const forbidden = await first.call("relay_route", { ...request, project: outsider });
   assert.equal(forbidden.isError, true);
   assert.deepEqual((await first.result("relay_status")).slots, []);
+
+  const unknown = await first.result("relay_route", { ...request, category: "another_task" });
+  assert.equal(unknown.action, "stop");
+  assert.deepEqual(unknown.reasons, ["unknown_category"]);
+  assert.deepEqual(unknown.categories, categories);
+  assert.deepEqual((await first.result("relay_status")).slots, []);
+  using db = new DatabaseSync(join(root, "state", "relay.sqlite"), { readOnly: true });
+  assert.equal(db.prepare("SELECT category FROM decisions WHERE id = ?").get(unknown.decisionId)?.category, "unknown");
+  assert.equal(db.prepare("SELECT 1 FROM lifecycles WHERE decision_id = ?").get(unknown.decisionId), undefined);
 
   const decisions = await Promise.all([first.result("relay_route", request), second.result("relay_route", request)]);
   const winner = decisions.find(({ action }) => action === "delegate");
@@ -119,6 +135,7 @@ verified_on = ${verified}
   assert.equal(nestedCheck.ok, false);
   assert.ok(!nestedCheck.checks.some(({ name }: { name: string }) => name === "catalog"));
   allowProject(project);
+  assert.equal((await first.result("relay_status")).slots[0].decisionId, reader.decisionId);
   assert.equal((await second.result("relay_report", cancel)).reason, "cancelled");
   assert.deepEqual((await first.result("relay_status")).slots, []);
   allowProject(nested);
@@ -147,4 +164,18 @@ verified_on = ${verified}
     },
   }), { action: "stop", reason: "model_mismatch", observedModel: "mismatched" });
   assert.deepEqual((await first.result("relay_status")).slots, []);
+});
+
+
+test("stdio starts with an unreadable policy and reports invalid_policy on route calls", { timeout: 15_000 }, async (t) => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "relay-mcp-")));
+  t.after(() => { rmSync(root, { recursive: true, force: true }); });
+  writeFileSync(join(root, "hosts.toml"), `allowed_projects = [${JSON.stringify(root)}]\n`);
+  const client = await connect(t, ["--policy", join(root, "missing.toml"), "--state-dir", join(root, "state")]);
+  const response = await client.call("relay_route", {
+    category: "routine_review", size: "normal", risk: "normal", access: "read", needs: [], project: root, depth: 0,
+  });
+  assert.equal(response.isError, true);
+  assert.equal(response.structuredContent.action, "stop");
+  assert.deepEqual(response.structuredContent.reasons, ["invalid_policy"]);
 });

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { readPolicy } from "../../src/cli/policy-file.ts";
 import { nextAttempt } from "../../src/core/attempts.ts";
@@ -49,8 +50,49 @@ for (const [category, task] of Object.entries(policy.tasks)) {
   });
 }
 
+test("unknown categories stop before task shortcuts or catalog checks", () => {
+  const unknown = { ...request, category: "another_task" };
+  const expected = {
+    action: "stop", reasons: ["unknown_category"], excluded: [],
+    policyVersion: policy.version, categories: Object.keys(policy.tasks),
+  };
+  for (const overrides of [
+    { request: { ...unknown, independentFrom: "openai" } },
+    { request: { ...unknown, risk: "high" as const } },
+    { request: { ...unknown, size: "small" as const, risk: "low" as const } },
+    { catalog: undefined },
+    { catalog: { ...catalog(), observedAt: 0 } },
+  ]) {
+    assert.deepEqual(selectRoute({ policy, request: unknown, catalog: catalog(), now, ...overrides }), expected);
+  }
+  assert.deepEqual(decide({ ...unknown, depth: 1, manualSelection: true }).reasons, ["depth_limit"]);
+  assert.deepEqual(decide({ ...unknown, manualSelection: true }).reasons, ["user_selected_route"]);
+});
+
+test("all 36 categories preserve their routing and follow-up decisions from 0.2.0", () => {
+  assert.equal(Object.keys(policy.tasks).length, 36);
+  const withGo = catalog();
+  const withoutGo = { ...withGo, providers: withGo.providers.filter(({ provider }) => provider !== "opencode-go") };
+  const decisions = Object.keys(policy.tasks).map((category) => [withGo, withoutGo].map((snapshot) => {
+    const context = { policy, request: { ...request, category }, catalog: snapshot, now };
+    const primary = selectRoute(context);
+    assert.ok(primary.route);
+    const unavailable = policy.roles[primary.route.role]!.model;
+    const reduced = { ...snapshot, providers: snapshot.providers.map((provider) => ({
+      ...provider, models: provider.models.filter(({ model }) => model !== unavailable),
+    })) };
+    return {
+      category, primary, catalogFallback: selectRoute({ ...context, catalog: reduced }),
+      fallback: nextAttempt(context, [primary.route], { kind: "unavailable" }),
+      escalation: nextAttempt(context, [primary.route], { kind: "quality_failure" }),
+    };
+  }));
+  const digest = createHash("sha256").update(JSON.stringify(decisions)).digest("hex");
+  // Captured from 0.2.0 before changing category validation.
+  assert.equal(digest, "c84466ba0b010698adc23a597780047bb67aa495562e40ed3c06beee4dfb9dbf");
+});
+
 test("applies direct, depth, manual selection, risk, and independence rules", () => {
-  assert.deepEqual(decide({ category: "another_task" }).reasons, ["unknown_category"]);
   assert.deepEqual(decide({ size: "small" }).reasons, ["small_low_risk"]);
   assert.deepEqual(decide({ depth: 1, independentFrom: "openai" }).reasons, ["depth_limit"]);
   assert.equal(decide({ manualSelection: true }).action, "manual");

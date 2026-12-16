@@ -171,6 +171,9 @@ export function routeRequest(request: Request, options: RouteOptions) {
       return { result: decisionResult({ ...local, reasons: [...local.reasons, "state_unavailable"] }, id) };
     }
     const reason = error instanceof StateError ? error.message : "state_unavailable";
+    if (local.reasons.includes("unknown_category")) {
+      return { result: decisionResult({ ...local, reasons: [...local.reasons, reason] }, id) };
+    }
     return { result: decisionResult({ action: "stop", reasons: [reason], excluded: [] }, id) };
   }
 }

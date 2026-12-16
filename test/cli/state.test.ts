@@ -55,10 +55,10 @@ test("unwritable, corrupt, or locked state permits direct work and stops other d
   db.exec("BEGIN EXCLUSIVE");
   try {
     for (const [stateDir, reason] of [[denied, "state_unwritable"], [corrupt, "state_corrupt"], [busy, "state_busy"]] as const) {
-      const route = (size: string) => {
+      const route = (size: string, category = request.category) => {
         const result = spawnSync(process.execPath, [entry, "route", "--state-dir", stateDir,
           "--policy", policy, "--catalog", catalog], {
-          input: JSON.stringify({ ...request, size }), encoding: "utf8", timeout: 5000,
+          input: JSON.stringify({ ...request, size, category }), encoding: "utf8", timeout: 5000,
         });
         assert.ifError(result.error);
         return JSON.parse(result.stdout);
@@ -69,6 +69,10 @@ test("unwritable, corrupt, or locked state permits direct work and stops other d
       const direct = route("small");
       assert.equal(direct.action, "direct");
       assert.deepEqual(direct.reasons, ["small_low_risk", "state_unavailable"]);
+      const unknown = route("small", "another_task");
+      assert.equal(unknown.action, "stop");
+      assert.deepEqual(unknown.reasons, ["unknown_category", reason]);
+      assert.equal(unknown.categories.length, 36);
     }
   } finally {
     db.close();

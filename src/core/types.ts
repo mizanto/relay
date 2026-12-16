@@ -83,4 +83,5 @@ export type Decision = {
   reasons: string[];
   excluded: Exclusion[];
   policyVersion?: string;
+  categories?: string[];
 };

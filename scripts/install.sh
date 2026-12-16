@@ -92,7 +92,8 @@ install_skill() {
   skill_stage=$(mktemp -d "$destination.stage.XXXXXXXX")
   cp -R -- "$source" "$skill_stage/skill"
   if path_exists "$destination"; then
-    backup=$(mktemp -d "$destination.backup.XXXXXXXX")
+    mkdir -p -- "$base/skill-backups"
+    backup=$(mktemp -d "$base/skill-backups/$(basename -- "$destination").backup.XXXXXXXX")
     rename_path "$destination" "$backup"
     printf 'Backed up skill to %s\n' "$backup"
   fi
@@ -114,7 +115,8 @@ if [[ -n "$rollback" ]]; then
   if ! "$dry_run"; then lock_install; fi
   check_config "$release"
 else
-  checkout=$(git rev-parse --show-toplevel)
+  script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+  checkout=$(git -C "$script_dir/.." rev-parse --show-toplevel)
   commit=$(git -C "$checkout" rev-parse --verify HEAD)
   status=$(GIT_OPTIONAL_LOCKS=0 git -C "$checkout" status --porcelain --untracked-files=all)
   [[ -z "$status" ]] || fail "Install from a clean checkout of the reviewed commit."

@@ -201,6 +201,16 @@ test("a search keeps the stored import time and does not count as another model'
   assert.deepEqual([again.action, again.reasons], ["refresh_catalog", ["catalog_short_list"]]);
 });
 
+test("a search keeps the stored client versions", (t) => {
+  const f = fixture(t);
+  const [a] = f.projects;
+  assert.equal(f.importCatalog(a, f.shortRaw(), "--t3-version", "0.1.16", "--codex-version", "1.2.3",
+    "--opencode-version", "2.5.1").status, 0);
+  assert.equal(f.importCatalog(a, t3("capabilities-search.json"), "--search", "gpt-6.3-astra").status, 0);
+  const stored = f.sql("SELECT versions FROM catalogs")[0] as { versions: string };
+  assert.deepEqual(JSON.parse(stored.versions), { t3: "0.1.16", codex: "1.2.3", opencode: "2.5.1" });
+});
+
 test("a search without a current stored catalog is rejected", (t) => {
   const f = fixture(t);
   const result = f.importCatalog(f.projects[0], t3("capabilities-search.json"), "--search", "gpt-6.3-astra");

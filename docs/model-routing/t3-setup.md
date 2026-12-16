@@ -13,7 +13,7 @@ scripts/install.sh
 
 The installer builds and tests an archive of HEAD in a temporary directory, then installs the locked runtime dependencies under `~/.local/share/relay/<version>`. Each version is installed once. It checks the existing `~/.config/model-routing/policy.toml` and the adjacent `hosts.toml` with the new build and temporary state. It shows any policy differences for manual review and leaves the user configuration and database untouched.
 
-The catalog refresh skill goes into `~/.claude/skills/relay-catalog-refresh` and `~/.agents/skills/relay-catalog-refresh`. When a copy differs, the installer prints the diff and backs up that copy next to the skill directory. Once checks and skill installation succeed, it atomically switches the `current` symlink. Dry runs perform the checks and display diffs using temporary files.
+The catalog refresh skill goes into `~/.claude/skills/relay-catalog-refresh` and `~/.agents/skills/relay-catalog-refresh`. When a copy differs, the installer prints the diff and backs up that copy under `<base>/skill-backups` so clients do not discover the backup as another skill. Once checks and skill installation succeed, it atomically switches the `current` symlink. Dry runs perform the checks and display diffs using temporary files.
 
 Use absolute paths to override the install base with `RELAY_INSTALL_BASE`, the policy file with `RELAY_POLICY_FILE`, or either skill directory with `RELAY_CLAUDE_SKILL_DIR` and `RELAY_CODEX_SKILL_DIR`. Keep the install base, policy, and state outside agent-writable workspaces. Check that `hosts.toml` has current billing attestations and lists only approved project roots. Supply a trusted executable search path for the server's Git and client-version commands.
 

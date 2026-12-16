@@ -64,7 +64,8 @@ export function runCatalog(args: string[]): number {
           previous: values.search ? stored?.catalog : undefined });
         // A search keeps the stored import time, because it refreshed one model and not the catalog.
         const importedAt = values.search && stored ? stored.importedAt : now;
-        state.saveCatalog(host, checkout.id, imported.catalog, versions, importedAt);
+        state.saveCatalog(host, checkout.id, imported.catalog,
+          values.search ? stored?.versions ?? {} : versions, importedAt);
         return imported;
       } catch (error) {
         return error instanceof Error ? error : new Error("Invalid capabilities");

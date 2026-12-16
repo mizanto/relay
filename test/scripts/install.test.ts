@@ -10,7 +10,6 @@ import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "node:test";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const installer = join(root, "scripts/install.sh");
 const version: string = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
 
 function fixture(t: TestContext) {
@@ -42,7 +41,7 @@ function fixture(t: TestContext) {
     FIXTURE_LOG: log,
   };
   mkdirSync(checkout);
-  for (const entry of ["config", "skills", "package.json", "package-lock.json"]) {
+  for (const entry of ["config", "scripts", "skills", "package.json", "package-lock.json"]) {
     cpSync(join(root, entry), join(checkout, entry), { recursive: true });
   }
   const git = (args: string[]) => execFileSync("git", args, { cwd: checkout, env, encoding: "utf8" }).trim();
@@ -77,9 +76,9 @@ case "$*" in
   *) exit 98 ;;
 esac
 `, { mode: 0o700 });
-  const run = (args: string[] = [], extraEnv = {}) => {
-    const result = spawnSync("bash", [installer, ...args], {
-      cwd: checkout, env: { ...env, ...extraEnv }, encoding: "utf8",
+  const run = (args: string[] = [], extraEnv = {}, cwd = checkout) => {
+    const result = spawnSync("bash", [join(checkout, "scripts/install.sh"), ...args], {
+      cwd, env: { ...env, ...extraEnv }, encoding: "utf8",
     });
     assert.ifError(result.error);
     return { status: result.status, output: result.stdout + result.stderr };
@@ -114,9 +113,10 @@ test("installs the archived release, prints diffs and backs up a changed skill",
   for (const dir of [f.claude, f.codex]) {
     assert.equal(readFileSync(join(dir, "SKILL.md"), "utf8"), skill);
   }
-  const backup = readdirSync(dirname(f.claude)).find((entry) => entry.includes(".backup."));
+  assert.equal(readdirSync(dirname(f.claude)).some((entry) => entry.includes(".backup.")), false);
+  const backup = readdirSync(join(f.base, "skill-backups")).find((entry) => entry.includes(".backup."));
   assert.ok(backup);
-  assert.equal(readFileSync(join(dirname(f.claude), backup, "SKILL.md"), "utf8"), "old skill\n");
+  assert.equal(readFileSync(join(f.base, "skill-backups", backup, "SKILL.md"), "utf8"), "old skill\n");
   assert.equal(readFileSync(f.policy, "utf8"), modifiedPolicy);
   assert.equal(readFileSync(f.hosts, "utf8"), "");
   assert.equal(readFileSync(join(f.state, "relay.sqlite"), "utf8"), "user database");
@@ -166,6 +166,17 @@ test("rollback checks the target before switching and leaves skills in place", (
   assert.equal(result.status, 0, result.output);
   assert.equal(readlinkSync(f.current), "0.0.1");
   assert.equal(readFileSync(skillPath, "utf8"), "local edit");
+});
+
+test("builds the checkout that contains the installer, not the current directory", (t) => {
+  const f = fixture(t);
+  const other = join(dirname(f.checkout), "other-repo");
+  mkdirSync(other);
+  execFileSync("git", ["init", "--quiet"], { cwd: other });
+  writeFileSync(join(other, "README.md"), "not Relay\n");
+  const result = f.run([], {}, other);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(readlinkSync(f.current), version);
 });
 
 test("dry run verifies the build without making persistent changes", (t) => {

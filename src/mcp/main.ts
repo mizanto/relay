@@ -6,8 +6,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { defaultHost } from "../cli/catalog-source.ts";
 import { readPolicy } from "../cli/policy-file.ts";
 import { defaultStateDirectory } from "../cli/state.ts";
-import { requestSchema } from "../core/types.ts";
-import { checkInput, relayTools, reportInput, statusInput } from "./tools.ts";
+import { checkInput, relayTools, reportInput, routeInput, statusInput } from "./tools.ts";
 
 function start() {
   const { values } = parseArgs({
@@ -41,7 +40,7 @@ function start() {
   }
   server.registerTool("relay_route", {
     description: routeDescription,
-    inputSchema: requestSchema,
+    inputSchema: routeInput,
   }, tools.route);
   server.registerTool("relay_report", {
     description: "Apply the next report to a Relay decision and return its updated routing action. "

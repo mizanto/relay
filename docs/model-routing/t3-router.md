@@ -106,7 +106,7 @@ The agent runs `relay route --json` and passes the request on stdin. The request
 }
 ```
 
-To try the experimental task roles, replace `"category": "routine_review"` with `"profile": "reviewer", "complexity": "normal"`. Supply exactly one classification form. Profile decisions include `profile` and the mapped `category` before any high-risk adjustment. Keep the original request for retry and failed-check reports. The profiles await the task 5.2 classification comparison. See [the task role table](README.md#task-roles).
+To try the experimental task roles, replace `"category": "routine_review"` with `"profile": "reviewer", "complexity": "normal"`. Supply exactly one classification form. The MCP schema lists `category`, `profile`, and `complexity` as optional fields of one object, because some clients reject a tool whose root schema is a union. Relay rejects a missing or mixed form before routing. Profile decisions include `profile` and the mapped `category` before any high-risk adjustment. Keep the original request for retry and failed-check reports. The profiles await the task 5.2 classification comparison. See [the task role table](README.md#task-roles).
 
 `independentFrom` names the author's provider and is set only when an independent opinion is required. `depth` is zero for a user's thread. Use `needs` for tools and the optional `inputs` array for formats such as `image`. Set `manualSelection` to preserve an explicit user choice and suppress an automated route.
 

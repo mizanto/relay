@@ -6,7 +6,7 @@ export const CATALOG_LIFETIME = 7 * 24 * 60 * 60 * 1000;
 const name = z.string().min(1);
 const time = z.int().nonnegative();
 
-const requestFields = {
+export const requestFields = {
   size: z.enum(["small", "normal", "large"]),
   risk: z.enum(["low", "normal", "high"]),
   access: z.enum(["read", "write"]),
@@ -24,7 +24,6 @@ const profileRequestSchema = z.strictObject({ profile: name, complexity: complex
 export const requestSchema = z.union([categoryRequestSchema, profileRequestSchema]);
 export type Request = z.infer<typeof requestSchema>;
 export type CategoryRequest = z.infer<typeof categoryRequestSchema>;
-export const projectSchema = requestFields.project;
 
 const modelSchema = z.strictObject({
   model: name,

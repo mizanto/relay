@@ -87,9 +87,18 @@ verified_on = ${verified}
   assert.equal(categories.length, 36);
   const { description, inputSchema } = list.find(({ name }: { name: string }) => name === "relay_route");
   for (const category of categories) assert.ok(description.split(/\W+/).includes(category), category);
-  assert.equal(inputSchema.type, "object");
-  assert.match(JSON.stringify(inputSchema), /"profile"/);
-  assert.match(JSON.stringify(inputSchema), /"complexity"/);
+  for (const { name, inputSchema: schema } of list) {
+    assert.equal(schema.type, "object", name);
+    // Some clients reject a tool whose root schema is a union or drop its fields.
+    for (const keyword of ["anyOf", "oneOf", "allOf"]) assert.ok(!(keyword in schema), `${name}: ${keyword}`);
+  }
+  for (const field of ["category", "profile", "complexity"]) {
+    assert.ok(field in inputSchema.properties, field);
+    assert.ok(!inputSchema.required.includes(field), field);
+  }
+  assert.deepEqual(inputSchema.properties.complexity.enum, ["simple", "normal", "complex"]);
+  assert.deepEqual([...inputSchema.required].sort(), ["access", "depth", "needs", "project", "risk", "size"]);
+  assert.equal(inputSchema.additionalProperties, false);
   for (const [profile, { description: summary, normal }] of Object.entries(currentPolicy.profiles ?? {})) {
     assert.ok(description.includes(profile), profile);
     assert.ok(description.includes(summary), summary);
@@ -124,6 +133,8 @@ verified_on = ${verified}
   const lifecycleCount = count("lifecycles");
   for (const invalid of [
     { ...byProfile, profile: "unknown", depth: 1, manualSelection: true },
+    common,
+    { ...common, complexity: "normal" },
     { ...common, profile: "engineer" },
     { ...byProfile, category: "implement_feature" },
     { ...request, complexity: "normal" },

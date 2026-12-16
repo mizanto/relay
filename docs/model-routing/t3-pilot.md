@@ -59,3 +59,11 @@ Both the parent and the child had full access again, so approval pauses remain u
 The parent failed the answer because it omitted calls that the task had asked for. A check outside the parent thread found every main conclusion correct: the answer is `direct` with `unknown_category`, the decision is stored without a slot, and neither `independentFrom` nor high risk changes it. One placement was wrong: `caller_matches` is checked in `selectRoute`, not in `inspectCandidates`.
 
 Run 1 passed with a comparable omission, so the two checks used different standards. Agree on one before task 3.2. The task told the parent not to launch an escalation but didn't say how to decline it, so the slot stayed occupied until a `cancelled` report for attempt 2 closed the decision.
+
+## Iteration 5 of the simplification plan
+
+| Task | Category | Expected route | Actual route | observedModel | Check passed | Escalations | Relay calls | Manual interventions | Elapsed |
+|---|---|---|---|---|---|---|---|---|---|
+| 5.1 | localized_fix | Sol Low | Sol Low (`gpt-6.2-sol`) | confirmed | yes | 0 | route, started, t3_result | 0 | not recorded |
+
+Task 5.1 was delegated through the Relay MCP route from OpenCode. Relay confirmed the executed model and reported no occupied slots after the result report.

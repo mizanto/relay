@@ -71,6 +71,8 @@ Task 5.2 compared both forms on 12 tasks, with acceptable rows approved in advan
 
 Task 5.1 had already solved the original problem by returning `stop` with the category list for an unknown category. Accuracy was the same, categories are still needed for six rows, and the second request form complicates the schema, instructions and support. Return to roles only if own agents with roles appear or parents start often choosing the wrong category. See [task 5.2 and the decision](../plans/2026-12-16-relay-simplification-and-opencode-go.md#iteration-5-task-roles).
 
+The previous task role table and research on native agents are preserved in commit `f500fd8`.
+
 ## Accounting for subscriptions
 
 Access status, permission to consume only included quota and candidate preference are three separate signals. Subscription sign-in can still result in charges. Available OpenAI credits may be consumed automatically. Plus may have two windows, while Pro may have only a weekly window for the overall limit. [OpenAI credit usage](https://help.openai.com/en/articles/12642688-using-credits-for-flexible-usage-in-chatgpt-personal-plans)

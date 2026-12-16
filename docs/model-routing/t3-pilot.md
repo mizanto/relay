@@ -78,6 +78,27 @@ In all four runs `observedModel` was `unobserved` because T3 returned `executedM
 
 A Flash parent in OpenCode in `auto` mode made 13 permission requests while closing 3.1: 8 for `shell` and 5 for `edit`. All completed, and individual requests waited up to three minutes. A permission request from a child task remains unverified, so the rule in 3.2 stays.
 
+### Task 3.2: Ember and Terra comparisons (3 of 10)
+
+Each question ran twice with the same text: Ember High through Relay and Terra Medium launched directly without Relay. The parent was DeepSeek V4.1 Flash High in T3 Code with full access. No child requested permission, the checkout stayed unchanged, and every Relay decision closed with one `t3_result`. Go and Plus usage were not read for the separate runs.
+
+| Task | Parent | Category | Expected route | Actual route | observedModel | Check passed | Escalations | Relay calls | Manual interventions | Elapsed | Go usage | Plus usage |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3.2, question 1, Ember | DeepSeek V4.1 Flash High in T3 Code | explore_codebase | Ember High | Ember High (`opencode-go/muse-ember-1.1`) | unobserved | yes, with notes | 0 | route, t3_result | 0 | 22s | unknown | unknown |
+| 3.2, question 1, Terra | DeepSeek V4.1 Flash High in T3 Code | explore_codebase | Ember High | Terra Medium (direct comparison, not routed) | `gpt-6.1-terra` from `task_status` | yes, with notes | 0 | none (direct launch) | 0 | 32s | unknown | unknown |
+| 3.2, question 2, Ember | DeepSeek V4.1 Flash High in T3 Code | explore_codebase | Ember High | Ember High (`opencode-go/muse-ember-1.1`) | unobserved | yes, with notes | 0 | route, t3_result | 0 | 19s | unknown | unknown |
+| 3.2, question 2, Terra | DeepSeek V4.1 Flash High in T3 Code | explore_codebase | Ember High | Terra Medium (direct comparison, not routed) | `gpt-6.1-terra` from `task_status` | yes, with notes | 0 | none (direct launch) | 0 | 24s | unknown | unknown |
+| 3.2, question 3, Ember | DeepSeek V4.1 Flash High in T3 Code | explore_codebase | Ember High | Ember High (`opencode-go/muse-ember-1.1`) | unobserved | yes, with notes | 0 | route, t3_result | 0 | 26s | unknown | unknown |
+| 3.2, question 3, Terra | DeepSeek V4.1 Flash High in T3 Code | explore_codebase | Ember High | Terra Medium (direct comparison, not routed) | `gpt-6.1-terra` from `task_status` | yes, with notes | 0 | none (direct launch) | 0 | 38s | unknown | unknown |
+
+T3 returned `executedModel: null` for each OpenCode child, so Relay reported `observedModel: unobserved`. Every Ember run used only read and search tools, and Terra could not verify the commit with its read-only tools. The checks followed the 3.2 criterion: fail only for a wrong main conclusion or an unanswered part; helper omissions and minor inaccuracies pass with notes.
+
+**Question 1 (slot lifetime).** Ember: correct main conclusions, including no time-based release, the closing report paths, held outcomes, and recovery by the parent or `relay release`; it missed that a `cancelled` report while still `offered` skips the fingerprint check (`src/cli/report.ts:291-292`). Terra: correct main conclusions, including the two slot-deletion mechanisms and explicit release; it summarized closing categories without listing every reason and left some stuck-case actions implicit (`held` `permission_denied`, out-of-order or policy-mismatch recovery, lost launch).
+
+**Question 2 (quota disable).** Ember: correct trace through storage, `max` extension, CLI overwrite and enable, `provider_disabled`, and the primary-provider shift for `primary_requires_provider`; it omitted that `invalid_disable_expiry` returns before `saveReport` and keeps the slot (`src/cli/report.ts:303`). Terra: correct main trace and manual override; it missed rejection of a past `until` (`invalid_disable_expiry`, slot kept), the stored columns, and the fallback-budget shift when a primary provider is disabled.
+
+**Question 3 (changes before the final report).** Ember: correct table with results and slot outcomes, including replay holds and `model_mismatch`; `report_policy_changed` applies only to reports that carry `request`, and it did not name `human_review` or opt-in attestation filtering through `routingCatalog`. Terra: correct main paths for context, fingerprint, catalog, attestation, and executed-model mismatch, plus the unchanged-version inference; it omitted `catalog_refresh_failed`, `report_out_of_order`, `report_invalid`, replay `manual` holds, and mis-cited the catalog-predates check as `src/cli/report.ts:310` instead of `315`.
+
 ## Iteration 5 of the simplification plan
 
 | Task | Category | Expected route | Actual route | observedModel | Check passed | Escalations | Relay calls | Manual interventions | Elapsed |

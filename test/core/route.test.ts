@@ -86,9 +86,40 @@ test("records every missing capability and rejects paid or nonstandard routes", 
     [{ role: "sol", reason: "provider_disabled" }]);
 });
 
+test("uses an eligible primary when the fallback is hidden", () => {
+  const snapshot = catalog();
+  snapshot.providers[1]!.coverage = "short";
+  snapshot.providers[1]!.models = [];
+  const result = decide({}, snapshot);
+  assert.equal(result.action, "delegate");
+  assert.equal(result.route?.role, "sol");
+});
+
+test("refreshes for a hidden primary ahead of an eligible fallback", () => {
+  const snapshot = catalog();
+  snapshot.providers[0]!.coverage = "short";
+  snapshot.providers[0]!.models = [];
+  const result = decide({}, snapshot);
+  assert.equal(result.action, "refresh_catalog");
+  assert.deepEqual(result.reasons, ["catalog_short_list"]);
+  assert.deepEqual(result.excluded, [{ role: "sol", reason: "catalog_short_list" }]);
+});
+
+test("skips a hidden model of a disabled provider", () => {
+  const snapshot = catalog();
+  snapshot.providers[0]!.coverage = "short";
+  snapshot.providers[0]!.models = [];
+  const result = decide({}, snapshot, { disabledUntil: { openai: now + 1 } });
+  assert.equal(result.action, "delegate");
+  assert.equal(result.route?.role, "sonnet");
+  assert.deepEqual(result.excluded, [{ role: "sol", reason: "provider_disabled" }]);
+});
+
 test("refreshes missing, stale and incomplete catalogs", () => {
   assert.equal(selectRoute({ policy, request, now }).action, "refresh_catalog");
-  assert.equal(decide({}, { ...catalog(), observedAt: now - 86_400_000 }).action, "refresh_catalog");
+  const week = 7 * 86_400_000;
+  assert.equal(decide({}, { ...catalog(), observedAt: now - week + 1 }).action, "delegate");
+  assert.deepEqual(decide({}, { ...catalog(), observedAt: now - week }).reasons, ["catalog_stale"]);
   const snapshot = catalog();
   snapshot.providers[0]!.models = [];
   snapshot.providers[0]!.coverage = "short";

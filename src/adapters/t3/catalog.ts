@@ -1,9 +1,7 @@
 import { z } from "zod";
 import { effortSchema, type Policy } from "../../core/policy.ts";
-import { catalogSchema, type Catalog } from "../../core/types.ts";
+import { CATALOG_LIFETIME, catalogSchema, type Catalog } from "../../core/types.ts";
 import { driverForKind, driverForProvider, type Driver } from "./drivers.ts";
-
-const CATALOG_LIFETIME = 24 * 60 * 60 * 1000;
 
 // Unknown fields are stripped on parse, so they can't reach storage or output.
 const optionValue = z.union([z.string(), z.boolean(), z.number()]);

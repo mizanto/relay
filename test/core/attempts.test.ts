@@ -201,7 +201,7 @@ test("catalog refresh resumes the same escalation without consuming an attempt",
   provider.models = provider.models.filter(({ model }) => model !== "claude-sonnet-5-5");
   const snapshots = [
     { catalog: undefined, reason: "catalog_missing" },
-    { catalog: { ...context.catalog!, observedAt: now - 86_400_000 }, reason: "catalog_stale" },
+    { catalog: { ...context.catalog!, observedAt: now - 7 * 86_400_000 }, reason: "catalog_stale" },
     { catalog: short, reason: "catalog_short_list" },
   ];
   for (const { catalog, reason } of snapshots) {

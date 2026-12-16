@@ -1,10 +1,8 @@
 import { effortRank, validatePolicy, type Policy, type RouteSpec } from "./policy.ts";
 import {
-  requestSchema, type Availability, type Catalog, type Decision, type Exclusion,
+  CATALOG_LIFETIME, requestSchema, type Availability, type Catalog, type Decision, type Exclusion,
   type Request, type ResolvedRoute, type RouteSource,
 } from "./types.ts";
-
-const CATALOG_LIFETIME = 24 * 60 * 60 * 1000;
 
 type Inputs = {
   policy: unknown;
@@ -48,24 +46,9 @@ export function inspectCandidates(context: RouteContext, candidates: Candidate[]
     return { routes, excluded, refresh: "catalog_stale" };
   }
 
-  const entries = eligible.map((candidate) => {
+  let needsSearch = false;
+  for (const candidate of eligible) {
     const role = Object.hasOwn(policy.roles, candidate.role) ? policy.roles[candidate.role] : undefined;
-    const provider = catalog.providers.find((entry) => entry.provider === role?.provider);
-    const model = provider?.models.find((entry) => entry.model === role?.model);
-    return { candidate, role, provider, model };
-  });
-
-  for (const { candidate, role, provider, model } of entries) {
-    // A search or a complete list confirms absence. A short list only hides a model.
-    if (provider?.coverage === "short" && !model && !(role && provider.absent?.includes(role.model))) {
-      excluded.push({ role: candidate.role, reason: "catalog_short_list" });
-    }
-  }
-  if (excluded.some(({ reason }) => reason === "catalog_short_list")) {
-    return { routes, excluded, refresh: "catalog_short_list" };
-  }
-
-  for (const { candidate, role, provider, model } of entries) {
     const reject = (reason: string) => excluded.push({ role: candidate.role, reason });
     if (!role || policy.limits.forbidden_models.includes(role.model) ||
         effortRank[candidate.effort] > effortRank[role.max_effort]) {
@@ -74,6 +57,14 @@ export function inspectCandidates(context: RouteContext, candidates: Candidate[]
     }
     if ((availability?.disabledUntil?.[role.provider] ?? 0) > now) {
       reject("provider_disabled");
+      continue;
+    }
+    const provider = catalog.providers.find((entry) => entry.provider === role.provider);
+    const model = provider?.models.find((entry) => entry.model === role.model);
+    // A search or a complete list confirms absence. A short list only hides a model.
+    if (provider?.coverage === "short" && !model && !provider.absent?.includes(role.model)) {
+      reject("catalog_short_list");
+      if (routes.length === 0) needsSearch = true;
       continue;
     }
     if (!provider || !model) {
@@ -96,6 +87,7 @@ export function inspectCandidates(context: RouteContext, candidates: Candidate[]
     if (unverified.length) route.unverified = unverified;
     routes.push(route);
   }
+  if (needsSearch) return { routes: [], excluded, refresh: "catalog_short_list" };
   return { routes, excluded };
 }
 

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { ClientVersions } from "../adapters/t3/catalog.ts";
 import { attestationStatus } from "../core/billing.ts";
+import { CATALOG_LIFETIME } from "../core/types.ts";
 import { resolveCheckout } from "./checkout.ts";
 import { defaultHost } from "./catalog-source.ts";
 import { readHostConfig } from "./host-config.ts";
@@ -13,8 +14,6 @@ import { printResult, stateDirectoryOption } from "./status.ts";
 
 type Status = "ok" | "warn" | "fail";
 type Check = { name: string; status: Status; detail: string };
-
-const DAY = 24 * 60 * 60 * 1000;
 
 export function checkNode(version: string): Check {
   const major = Number(version.split(".")[0]);
@@ -135,11 +134,12 @@ export function checkSetup(options: CheckOptions) {
         add("catalog", "warn", "no stored catalog for this host and project");
       } else {
         const age = now - stored.catalog.observedAt;
+        const expired = age >= CATALOG_LIFETIME;
         const changed = (Object.keys(detected) as Array<keyof ClientVersions>)
           .filter((name) => stored!.versions[name] !== undefined && stored!.versions[name] !== detected[name]);
-        add("catalog", age >= DAY || changed.length ? "warn" : "ok",
+        add("catalog", expired || changed.length ? "warn" : "ok",
           `${Math.floor(age / 3_600_000)} h old, ${stored.catalog.providers.length} providers`
-            + (age >= DAY ? ", expired" : "") + (changed.length ? `, version changed: ${changed.join(", ")}` : ""));
+            + (expired ? ", expired" : "") + (changed.length ? `, version changed: ${changed.join(", ")}` : ""));
       }
     }
   } catch (error) {

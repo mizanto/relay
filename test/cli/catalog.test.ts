@@ -105,16 +105,14 @@ test("a short list asks for one search per hidden model and never loops", (t) =>
   assert.deepEqual([first.action, first.reasons], ["refresh_catalog", ["catalog_short_list"]]);
   assert.deepEqual(first.refresh.search.sort(), ["claude-opus-5-5", "gpt-6.3-astra"]);
 
-  // Searching confirms the hidden astra model, and opus remains hidden.
+  // Confirming the primary resolves the request while opus is still hidden.
   assert.equal(f.importCatalog(a, t3("capabilities-search.json"), "--search", "gpt-6.3-astra").status, 0);
-  const second = f.route(a);
-  assert.deepEqual([second.action, second.refresh.search], ["refresh_catalog", ["claude-opus-5-5"]]);
-
-  // The search finds nothing, so opus is confirmed absent and the route resolves.
-  assert.equal(f.importCatalog(a, t3("capabilities-search-absent.json"), "--search", "claude-opus-5-5").status, 0);
-  const third = f.route(a);
-  assert.equal(third.action, "manual");
-  assert.equal(third.route.role, "astra");
+  for (const result of [f.route(a), f.route(a)]) {
+    assert.equal(result.action, "manual");
+    assert.equal(result.route.role, "astra");
+    assert.equal(result.refresh, undefined);
+  }
+  assert.equal(f.sql("SELECT count(*) AS total FROM catalog_refreshes")[0]?.total, 0);
 });
 
 test("a refresh that does not resolve the problem becomes a stop", (t) => {
@@ -143,8 +141,8 @@ test("a stale catalog is refreshed once", (t) => {
   const db = new DatabaseSync(join(f.state, "relay.sqlite"));
   const row = db.prepare("SELECT catalog FROM catalogs").get() as { catalog: string };
   const catalog = JSON.parse(row.catalog);
-  catalog.observedAt -= 25 * 60 * 60 * 1000;
-  db.prepare("UPDATE catalogs SET catalog = ?, imported_at = imported_at - ?").run(JSON.stringify(catalog), 25 * 60 * 60 * 1000);
+  catalog.observedAt -= 8 * 86_400_000;
+  db.prepare("UPDATE catalogs SET catalog = ?, imported_at = imported_at - ?").run(JSON.stringify(catalog), 8 * 86_400_000);
   db.close();
   const stale = f.route(a);
   assert.deepEqual([stale.action, stale.reasons], ["refresh_catalog", ["catalog_stale"]]);

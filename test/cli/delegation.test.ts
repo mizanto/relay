@@ -170,7 +170,7 @@ refused("a stored catalog", (f) => rmSync(join(f.state, "relay.sqlite")), { acti
 refused("a fresh catalog", (f) => {
   const db = new DatabaseSync(join(f.state, "relay.sqlite"));
   const row = db.prepare("SELECT catalog FROM catalogs").get() as { catalog: string };
-  const stale = { ...JSON.parse(row.catalog), observedAt: Date.now() - 25 * 3_600_000 };
+  const stale = { ...JSON.parse(row.catalog), observedAt: Date.now() - 8 * 86_400_000 };
   db.prepare("UPDATE catalogs SET catalog = ?").run(JSON.stringify(stale));
   db.close();
 }, { action: "refresh_catalog", reasons: ["catalog_stale"] });
@@ -270,7 +270,7 @@ test("a provider disable after the launch removes the fallback, and a stale cata
   stale.report(second.decisionId, 1, 1, "started");
   const db = new DatabaseSync(join(stale.state, "relay.sqlite"));
   const row = db.prepare("SELECT catalog FROM catalogs").get() as { catalog: string };
-  db.prepare("UPDATE catalogs SET catalog = ?").run(JSON.stringify({ ...JSON.parse(row.catalog), observedAt: Date.now() - 25 * 3_600_000 }));
+  db.prepare("UPDATE catalogs SET catalog = ?").run(JSON.stringify({ ...JSON.parse(row.catalog), observedAt: Date.now() - 8 * 86_400_000 }));
   db.close();
   const result = stale.report(second.decisionId, 2, 1, "quality_failure", { request: stale.write });
   assert.equal(result.action, "refresh_catalog");
@@ -418,7 +418,7 @@ for (const [name, change, reason] of [
   ["the catalog goes stale", (f: Fixture) => {
     const db = new DatabaseSync(join(f.state, "relay.sqlite"));
     const row = db.prepare("SELECT catalog FROM catalogs").get() as { catalog: string };
-    db.prepare("UPDATE catalogs SET catalog = ?").run(JSON.stringify({ ...JSON.parse(row.catalog), observedAt: Date.now() - 25 * 3_600_000 }));
+    db.prepare("UPDATE catalogs SET catalog = ?").run(JSON.stringify({ ...JSON.parse(row.catalog), observedAt: Date.now() - 8 * 86_400_000 }));
     db.close();
   }, "catalog_stale"],
 ] as const) {

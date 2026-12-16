@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { effortSchema, type RouteSpec } from "./policy.ts";
 
+export const CATALOG_LIFETIME = 7 * 24 * 60 * 60 * 1000;
+
 const name = z.string().min(1);
 const time = z.int().nonnegative();
 

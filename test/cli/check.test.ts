@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkNode } from "../../src/cli/check.ts";
+import { resolveCheckout } from "../../src/cli/checkout.ts";
+import { withState } from "../../src/cli/state.ts";
 
 const entry = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
 
@@ -28,14 +30,15 @@ function fixture(t: TestContext, clients: Record<string, string> = { t3: "0.1.16
   mkdirSync(project);
   execFileSync("git", ["-C", project, "init", "-q"]);
   const state = join(dir, "state");
-  const run = (...extra: string[]) => {
-    const result = spawnSync(process.execPath, [entry, "check", "--policy", policy, "--state-dir", state, ...extra],
+  const runCheck = (extra: string[], nodeArgs: string[] = []) => {
+    const result = spawnSync(process.execPath, [...nodeArgs, entry, "check", "--policy", policy, "--state-dir", state, ...extra],
       { encoding: "utf8", env: { PATH: bin, HOME: dir } });
     assert.ifError(result.error);
     return { status: result.status, output: JSON.parse(result.stdout) as { ok: boolean; checks: Array<{ name: string; status: string; detail: string }> },
       stderr: result.stderr };
   };
-  return { dir, bin, log, policy, project, state, run };
+  const run = (...extra: string[]) => runCheck(extra);
+  return { dir, bin, log, policy, project, state, run, runCheck };
 }
 
 const byName = (checks: Array<{ name: string; status: string; detail: string }>, name: string) =>
@@ -98,6 +101,21 @@ test("a current attestation and a stored catalog are reported without exposing d
   assert.equal(catalog.status, "warn");
   assert.match(catalog.detail, /version changed: codex/);
   assert.equal(byName(f.run("--project", join(f.dir, "missing")).output.checks, "project").status, "fail");
+});
+
+test("catalog check warns when a stored catalog reaches seven days old", (t) => {
+  const f = fixture(t);
+  const observedAt = Date.parse("2026-12-15T12:00:00Z");
+  const checkout = resolveCheckout(f.project);
+  withState(f.state, (state) =>
+    state.saveCatalog("local", checkout.id, { observedAt, providers: [] }, {}, observedAt));
+  const runAt = (now: number) => f.runCheck(["--project", f.project],
+    ["--import", `data:text/javascript,Date.now=()=>${now}`]).output.checks;
+  const expiresAt = observedAt + 7 * 86_400_000;
+  assert.equal(byName(runAt(expiresAt - 1), "catalog").status, "ok");
+  const expired = byName(runAt(expiresAt), "catalog");
+  assert.equal(expired.status, "warn");
+  assert.match(expired.detail, /expired/);
 });
 
 test("each instance shows whether its attestation is current, by the same rules as the billing gate", (t) => {

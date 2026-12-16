@@ -68,7 +68,7 @@ In fresh T3 test threads, ask Codex and Claude to identify the instruction alrea
 
 ## Use and verify
 
-Import the T3 catalog from your own shell with `relay catalog import` before using the tools. Use the same state directory, host ID (the default is `local`), and checkout root. Refresh the catalog through the same command if Relay asks for it. See [the catalog procedure](t3-live-checks.md#manual-procedure).
+Import the T3 catalog from your own shell with `relay catalog import` before using the tools. Use the same state directory, host ID (the default is `local`), and checkout root. Catalogs expire after seven days. Reimport sooner if `relay check` reports a client version change or Relay asks for a refresh after a rejected dispatch. See [the catalog procedure](t3-live-checks.md#manual-procedure).
 
 | Tool | Arguments |
 |---|---|

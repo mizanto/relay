@@ -101,14 +101,18 @@ test("a model hidden by a short list is not absent until a search confirms it", 
   assert.deepEqual(found.catalog.providers[0]!.models.map(({ model }) => model), ["gpt-6.2-sol", "gpt-6.3-astra"]);
   assert.equal(found.catalog.providers[0]!.coverage, "short");
   const resolved = selectRoute({ policy, request, catalog: found.catalog, now: now + 1000 });
-  assert.deepEqual(resolved.excluded.map(({ role }) => role), ["opus"]);
+  assert.equal(resolved.action, "delegate");
+  assert.equal(resolved.route?.role, "astra");
 
   const absent = importCapabilities(fixture("capabilities-search-absent.json"), {
     policy, now: now + 1000, search: "gpt-6.3-astra", previous: short.catalog });
   assert.deepEqual(absent.catalog.providers[0]!.absent, ["gpt-6.3-astra"]);
   const afterAbsent = selectRoute({ policy, request, catalog: absent.catalog, now: now + 1000 });
   assert.deepEqual(afterAbsent.reasons, ["catalog_short_list"]);
-  assert.deepEqual(afterAbsent.excluded.map(({ role }) => role), ["opus"]);
+  assert.deepEqual(afterAbsent.excluded, [
+    { role: "astra", reason: "model_absent" },
+    { role: "opus", reason: "catalog_short_list" },
+  ]);
   assert.ok(absent.catalog.providers[0]!.models.every(({ model }) => model !== "gpt-6.3-astra"));
 });
 
@@ -122,16 +126,17 @@ test("a search that is cut off by the list limit does not confirm absence", () =
 
 test("a search needs a current catalog to extend", () => {
   const short = importCapabilities(fixture("capabilities-short.json"), { policy, now });
-  const later = now + 25 * 60 * 60 * 1000;
+  const later = now + 7 * 86_400_000;
   const search = (previous?: typeof short.catalog, at = later) => () => importCapabilities(
     fixture("capabilities-search.json"), { policy, now: at, search: "gpt-6.3-astra", previous });
+  assert.doesNotThrow(search(short.catalog, later - 1));
   assert.throws(search(short.catalog), /current stored catalog/);
   assert.throws(search(undefined, now), /current stored catalog/);
 });
 
 test("a search keeps the catalog's age and records only the searched model", () => {
   const short = importCapabilities(fixture("capabilities-short.json"), { policy, now });
-  const at = now + 23 * 60 * 60 * 1000;
+  const at = now + 7 * 86_400_000 - 1;
   const found = importCapabilities(fixture("capabilities-search.json"), {
     policy, now: at, search: "gpt-6.3-astra", previous: short.catalog });
   assert.equal(found.catalog.observedAt, now);
@@ -139,7 +144,7 @@ test("a search keeps the catalog's age and records only the searched model", () 
   assert.equal(catalogObservedFor(found.catalog, "gpt-6.3-astra"), at);
   assert.equal(catalogObservedFor(found.catalog, "gpt-6.2-sol"), now);
   // The search does not extend the other data past its original expiry.
-  const expired = selectRoute({ policy, request, catalog: found.catalog, now: now + 24 * 60 * 60 * 1000 });
+  const expired = selectRoute({ policy, request, catalog: found.catalog, now: now + 7 * 86_400_000 });
   assert.deepEqual(expired.reasons, ["catalog_stale"]);
 });
 
@@ -155,7 +160,7 @@ test("a search result without a provider keeps that provider's earlier data", ()
 
 test("a stale stored catalog asks for a refresh", () => {
   const { catalog } = importCapabilities(fixture("capabilities-full.json"), { policy, now });
-  const decision = selectRoute({ policy, request, catalog, now: now + 24 * 60 * 60 * 1000 });
+  const decision = selectRoute({ policy, request, catalog, now: now + 7 * 86_400_000 });
   assert.deepEqual([decision.action, decision.reasons], ["refresh_catalog", ["catalog_stale"]]);
 });
 

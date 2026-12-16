@@ -175,7 +175,7 @@ The core applies these steps in order and records a reason for every exclusion.
 3. Load the category row. Change a high-risk routine review (No. 22) to an in-depth review (No. 23).
 4. Build the candidate list from the primary route and the ordered fallbacks. When independence is required, exclude the author's provider.
 5. Return `refresh_catalog` if the catalog is missing or stale, or if a candidate may be hidden by a shortened list. Then exclude candidates that are outside the policy limits, manually disabled, absent from the catalog, or confirmed to lack a required effort, tool, or input type. For a required tool or input type whose catalog field is absent, keep the candidate and mark the resolved route with `unverified` containing `tools`, `inputs`, or both. This also applies to fallback and escalation routes.
-6. Apply quota signals. Exclude a provider with a confirmed exhausted window until its reset. An unknown quota leaves the primary route in place. Use the latest snapshot for the provider, account, and quota group, including signals shared across client instances. Snapshots expire after five minutes. A missing window leaves the other windows usable.
+6. Exclude providers disabled until a future reset, including those disabled by a confirmed quota exhaustion report.
 7. If the caller already matches the selected route and independence isn't required, return `direct`.
 8. Check the project allowlist and billing. Return `manual` if the project is outside the allowlist or billing is unverified. For a shared writer, return `stop` if another writer holds its checkout slot.
 9. Return `delegate`.
@@ -330,9 +330,9 @@ billing = "included_only"
 verified_on = 2026-12-15
 ```
 
-State lives in `relay.sqlite` under `~/.local/state/model-routing/`, accessed through the built-in Node SQLite module. Use `--state-dir PATH` to select an isolated directory. If state is unwritable, corrupt, or locked beyond the SQLite busy timeout, Relay adds `state_unavailable` to a direct decision and returns `stop` for other decisions. Transactions handle concurrent commands and crash recovery. The database contains catalogs, slots, manual disables, quota snapshots, and a decision log. The log stores IDs, category, versions, route, reasons, timing, and check results. It excludes prompts, code, summaries, and credentials. A project path is stored as a hash in the log. Slot records keep the real path so the user can resolve conflicts.
+State lives in `relay.sqlite` under `~/.local/state/model-routing/`, accessed through the built-in Node SQLite module. Use `--state-dir PATH` to select an isolated directory. If state is unwritable, corrupt, or locked beyond the SQLite busy timeout, Relay adds `state_unavailable` to a direct decision and returns `stop` for other decisions. Transactions handle concurrent commands and crash recovery. The database contains catalogs, slots, provider disables and a decision log. The log stores IDs, category, versions, route, reasons, timing, and check results. It excludes prompts, code, summaries, and credentials. A project path is stored as a hash in the log. Slot records keep the real path so the user can resolve conflicts.
 
-The core accepts normalized quota input. Snapshot loading starts when an adapter produces snapshots. In the first release, use `relay provider disable <provider> --until <time>` when a limit is reached. The command accepts an ISO 8601 timestamp with a time zone. An explicit disable replaces the expiry, while a disable from a report can only extend it. `relay provider enable <provider>` clears the disable early. Both commands accept `--policy PATH` and return `unknown_provider` if the provider is absent from the selected policy.
+Use `relay provider disable <provider> --until <time>` when a limit is reached. The command accepts an ISO 8601 timestamp with a time zone. An explicit disable replaces the expiry, while a disable from a report can only extend it. `relay provider enable <provider>` clears the disable early. Both commands accept `--policy PATH` and return `unknown_provider` if the provider is absent from the selected policy.
 
 ## User-level instruction
 

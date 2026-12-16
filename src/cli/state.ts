@@ -7,7 +7,7 @@ import type { RejectedRoute } from "../core/attempts.ts";
 import { catalogSchema, type Catalog, type Decision, type Request, type ResolvedRoute } from "../core/types.ts";
 import type { ClientVersions } from "../adapters/t3/catalog.ts";
 import type { Checkout } from "./checkout.ts";
-import { fingerprintCheckout, type GitFingerprint } from "./git-fingerprint.ts";
+import { type GitFingerprint } from "./git-fingerprint.ts";
 
 export function defaultStateDirectory(): string {
   return join(homedir(), ".local", "state", "model-routing");
@@ -113,18 +113,6 @@ function containsPath(parent: string, child: string): boolean {
 
 export function needsFingerprint(checkout: Checkout, reservation?: Reservation): boolean {
   return checkout.git && reservation?.access === "read" && reservation.isolation === "shared";
-}
-
-export function recordReservation(directory: string, record: DecisionRecord & { reservation: Reservation }): Decision {
-  let fingerprint: GitFingerprint | undefined;
-  if (record.decision.action === "delegate" && needsFingerprint(record.checkout, record.reservation)) {
-    try {
-      fingerprint = fingerprintCheckout(record.checkout.path);
-    } catch {
-      // The transaction below records a stop if a required fingerprint is missing.
-    }
-  }
-  return withState(directory, (state) => state.recordDecision({ ...record, fingerprint }));
 }
 
 // State is used inside the synchronous BEGIN IMMEDIATE scope owned by withState.

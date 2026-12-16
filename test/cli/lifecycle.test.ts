@@ -25,13 +25,12 @@ function fixture(t: TestContext, access = "write") {
   const today = new Date().toISOString().slice(0, 10);
   // Test values: the project is allowed, and both instances are attested for subscription use.
   const hosts = (openai: string, anthropic: string) => writeFileSync(join(temp, "hosts.toml"),
-    `allowed_projects = ["${project}"]\n`
+    `# CREDENTIAL_MARKER\nallowed_projects = ["${project}"]\n`
     + [[openai, "openai"], [anthropic, "anthropic"]].map(([name, provider]) =>
       `[t3.instances.${name}]\nprovider = "${provider}"\nsign_in = "subscription"\nbilling = "included_only"\nverified_on = ${today}\n`).join(""));
   hosts("sample-openai", "sample-anthropic");
   const catalog = join(temp, "catalog.json");
   const snapshot = JSON.parse(readFileSync(new URL("../fixtures/catalog.json", import.meta.url), "utf8"));
-  snapshot.providers[0].account = "CREDENTIAL_MARKER";
   writeFileSync(catalog, JSON.stringify({ ...snapshot, observedAt: Date.now() }));
   const request = { category: "implement_feature", size: "normal", risk: "normal",
     access, needs: [], project, depth: 0 };

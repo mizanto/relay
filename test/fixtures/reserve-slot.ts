@@ -1,5 +1,5 @@
 import { resolveCheckout } from "../../src/cli/checkout.ts";
-import { recordReservation } from "../../src/cli/state.ts";
+import { recordReservation } from "./record-reservation.ts";
 
 const [directory, project, id, mode, stay, isolation] = process.argv.slice(2) as [string, string, string, "read" | "write", string?, ("shared" | "worktree")?];
 const checkout = resolveCheckout(project);

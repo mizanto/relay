@@ -28,13 +28,11 @@ const modelSchema = z.strictObject({
   standardSpeed: z.boolean(),
   speedOption: z.boolean().optional(),
   access: z.enum(["subscription", "paid", "unknown"]),
-  quotaGroup: name.optional(),
 });
 
 const providerSchema = z.strictObject({
   provider: name,
   instance: name,
-  account: name.optional(),
   coverage: z.enum(["complete", "short"]),
   absent: z.array(name).optional(),
   models: z.array(modelSchema).refine(
@@ -61,17 +59,8 @@ export function catalogObservedFor(catalog: Catalog, model: string): number {
   return Math.max(catalog.observedAt, catalog.searched?.[model] ?? 0);
 }
 
-const quotaSchema = z.strictObject({
-  provider: name,
-  account: name,
-  group: name,
-  observedAt: time,
-  windows: z.array(z.strictObject({ remaining: z.number().nonnegative().nullable(), resetAt: time })),
-});
-
 export const availabilitySchema = z.strictObject({
   disabledUntil: z.record(name, time).optional(),
-  quota: z.array(quotaSchema).optional(),
 });
 export type Availability = z.infer<typeof availabilitySchema>;
 

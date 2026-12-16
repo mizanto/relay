@@ -5,7 +5,6 @@ import {
 } from "./types.ts";
 
 const CATALOG_LIFETIME = 24 * 60 * 60 * 1000;
-const QUOTA_LIFETIME = 5 * 60 * 1000;
 
 type Inputs = {
   policy: unknown;
@@ -25,19 +24,6 @@ export function taskForRequest(policy: Policy, request: Request): Policy["tasks"
     return Object.values(policy.tasks).find(({ row }) => row === 23);
   }
   return task;
-}
-
-function quotaExhausted(
-  availability: Availability | undefined, now: number, provider: string, account?: string, group?: string,
-): boolean {
-  if (!account || !group) return false;
-  const snapshots = (availability?.quota ?? []).filter((snapshot) =>
-    snapshot.provider === provider && snapshot.account === account && snapshot.group === group
-      && snapshot.observedAt <= now && now - snapshot.observedAt < QUOTA_LIFETIME,
-  );
-  const latest = Math.max(-Infinity, ...snapshots.map(({ observedAt }) => observedAt));
-  return snapshots.some(({ observedAt, windows }) => observedAt === latest
-    && windows.some(({ remaining, resetAt }) => remaining === 0 && resetAt > now));
 }
 
 export function inspectCandidates(context: RouteContext, candidates: Candidate[]): {
@@ -103,10 +89,6 @@ export function inspectCandidates(context: RouteContext, candidates: Candidate[]
     if (inputs && request.inputs?.some((input) => !inputs.includes(input))) reject("input_unavailable");
     if (tools && request.needs.some((tool) => !tools.includes(tool))) reject("tool_unavailable");
     if (excluded.length > before) continue;
-    if (quotaExhausted(availability, now, role.provider, provider.account, model.quotaGroup)) {
-      reject("quota_exhausted");
-      continue;
-    }
     const route: ResolvedRoute = { ...candidate, provider: role.provider, instance: provider.instance, model: model.model };
     const unverified: NonNullable<ResolvedRoute["unverified"]> = [];
     if (!tools && request.needs.length) unverified.push("tools");

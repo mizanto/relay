@@ -30,7 +30,6 @@ export function parseRequest(input: unknown): Request {
   return request.data;
 }
 
-export { readCatalog } from "./catalog-source.ts";
 
 function decisionResult(decision: Decision, decisionId = randomUUID(), extra: object = {}) {
   return { decisionId, ...decision, ...extra };

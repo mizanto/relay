@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readPolicy } from "../../src/cli/policy-file.ts";
 import { selectRoute } from "../../src/core/route.ts";
-import type { Availability, Catalog, Decision, Request } from "../../src/core/types.ts";
+import { availabilitySchema, catalogSchema, type Availability, type Catalog, type Decision, type Request } from "../../src/core/types.ts";
 
 const policy = readPolicy(new URL("../../config/policy.toml", import.meta.url));
 const now = Date.parse("2026-12-15T12:00:00Z");
@@ -15,10 +15,10 @@ function catalog(): Catalog {
   return {
     observedAt: now,
     providers: Object.keys(policy.providers).map((provider) => ({
-      provider, instance: `${provider}-instance`, account: `${provider}-account`, coverage: "complete",
+      provider, instance: `${provider}-instance`, coverage: "complete",
       models: Object.values(policy.roles).filter((role) => role.provider === provider).map((role) => ({
         model: role.model, efforts: ["low", "medium", "high"], tools: ["shell"],
-        inputs: ["text", "image"], standardSpeed: true, access: "subscription", quotaGroup: "overall",
+        inputs: ["text", "image"], standardSpeed: true, access: "subscription",
       })),
     })),
   };
@@ -101,26 +101,17 @@ test("stops on an invalid policy or an invalid request", () => {
   assert.deepEqual(decide({ depth: -1 }).reasons, ["invalid_request"]);
 });
 
-test("quota uses fresh provider, account and group signals across client instances", () => {
+test("catalogs without the unused fields load and obsolete quota inputs are rejected", () => {
   const snapshot = catalog();
-  snapshot.providers[0]!.instance = "another-client";
-  const exhausted = {
-    provider: "openai", account: "openai-account", group: "overall", observedAt: now - 1,
-    windows: [{ remaining: 0, resetAt: now + 10 }],
-  };
-  assert.equal(decide({}, snapshot, { quota: [exhausted] }).route?.role, "sonnet");
-  assert.deepEqual(decide({}, snapshot, { quota: [exhausted] }).excluded,
-    [{ role: "sol", reason: "quota_exhausted" }]);
-  for (const override of [
-    { observedAt: now - 300_000 }, { observedAt: now + 1 }, { account: "old-account" },
-    { group: "separate" }, { windows: [] }, { windows: [{ remaining: 0, resetAt: now }] },
-    { windows: [{ remaining: null, resetAt: now + 1 }] },
-  ]) {
-    assert.equal(decide({}, snapshot, { quota: [{ ...exhausted, ...override }] }).route?.role, "sol");
+  for (const provider of snapshot.providers) {
+    delete (provider as Record<string, unknown>).account;
+    for (const model of provider.models) delete (model as Record<string, unknown>).quotaGroup;
   }
-  assert.equal(decide({}, snapshot, { quota: [
-    exhausted, { ...exhausted, observedAt: now, windows: [{ remaining: 1, resetAt: now + 10 }] },
-  ] }).route?.role, "sol");
+  assert.equal(catalogSchema.safeParse(snapshot).success, true);
+  assert.equal(availabilitySchema.safeParse({ quota: [] }).success, false);
+  assert.equal(catalogSchema.safeParse({ ...snapshot, providers: [
+    { ...snapshot.providers[0], account: "obsolete" }, ...snapshot.providers.slice(1),
+  ] }).success, false);
 });
 
 test("honors a manual selection before size and category shortcuts but after depth", () => {

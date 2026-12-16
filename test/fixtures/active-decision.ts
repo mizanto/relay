@@ -1,7 +1,7 @@
 import { resolveCheckout } from "../../src/cli/checkout.ts";
 import { readPolicy } from "../../src/cli/policy-file.ts";
-import { readCatalog } from "../../src/cli/route.ts";
-import { recordReservation } from "../../src/cli/state.ts";
+import { readCatalog } from "../../src/cli/catalog-source.ts";
+import { recordReservation } from "./record-reservation.ts";
 import { selectRoute } from "../../src/core/route.ts";
 import { requestSchema } from "../../src/core/types.ts";
 

@@ -48,6 +48,14 @@ test("a retry of the same attempt repeats the request ID and a new attempt chang
   assert.notEqual(other?.clientRequestId, first?.clientRequestId);
 });
 
+test("OpenCode dispatch uses the full model ID and only the explicit variant", () => {
+  const route: ResolvedRoute = { role: "ember", effort: "high", source: "primary", provider: "opencode-go",
+    instance: "opencode", model: "opencode-go/muse-ember-1.1" };
+  assert.deepEqual(buildDispatch({ route, request, decisionId: id, attempt: 1, isolation: "shared" })?.target, {
+    providerInstanceId: "opencode", model: "opencode-go/muse-ember-1.1", options: { variant: "high" },
+  });
+});
+
 test("a provider without a driver entry gets no dispatch, and no output has unset or nonstandard values", () => {
   assert.equal(buildDispatch({ route: { ...sol, provider: "mystery" }, request, decisionId: id, attempt: 1, isolation: "shared" }),
     undefined);

@@ -15,7 +15,7 @@ function importOptions(args: string[]) {
       args, allowPositionals: true,
       options: { ...stateDirectoryOption, policy: { type: "string" }, project: { type: "string" }, host: { type: "string" },
         search: { type: "string" }, "t3-version": { type: "string" }, "codex-version": { type: "string" },
-        "claude-version": { type: "string" } },
+        "claude-version": { type: "string" }, "opencode-version": { type: "string" } },
     });
   } catch {
     throw new Error("Invalid catalog arguments");
@@ -24,7 +24,8 @@ function importOptions(args: string[]) {
 
 function versionsFrom(values: Record<string, string | boolean | undefined>): ClientVersions {
   const versions: ClientVersions = {};
-  for (const [flag, key] of [["t3-version", "t3"], ["codex-version", "codex"], ["claude-version", "claude"]] as const) {
+  for (const key of ["t3", "codex", "claude", "opencode"] as const) {
+    const flag = `${key}-version`;
     const value = values[flag];
     if (value === undefined) continue;
     if (typeof value !== "string" || !versionPattern.test(value)) throw new Error(`Invalid --${flag}`);

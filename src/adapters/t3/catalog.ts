@@ -19,7 +19,7 @@ const capabilitiesSchema = z.object({
 });
 
 export const versionPattern = /^[0-9A-Za-z.+_-]{1,64}$/;
-export type ClientVersions = { t3?: string; codex?: string; claude?: string };
+export type ClientVersions = { t3?: string; codex?: string; claude?: string; opencode?: string };
 
 export type ImportOptions = {
   policy: Policy;
@@ -44,12 +44,12 @@ function wantedModels(policy: Policy): Record<string, Set<string>> {
 function reduceModel(id: string, options: Array<{ id: string; values: unknown[] }> | undefined, driver: Driver): CatalogModel {
   const values = new Map((options ?? []).map((option) => [option.id, option.values]));
   const reportedEfforts = values.get(driver.effort) ?? [];
-  const speed = values.get(driver.speed.option);
+  const speed = driver.speed && values.get(driver.speed.option);
   return {
     model: id,
     efforts: effortSchema.options.filter((effort) => reportedEfforts.includes(effort)),
     // tools and inputs stay absent: the source does not report them.
-    standardSpeed: speed ? speed.includes(driver.speed.standard) : true,
+    standardSpeed: driver.speed && speed ? speed.includes(driver.speed.standard) : true,
     speedOption: speed !== undefined,
     access: "unknown",
   };
@@ -132,7 +132,10 @@ export function importCapabilities(raw: unknown, options: ImportOptions): { cata
   };
 }
 
-/** Drops providers whose driver has no table entry, whatever the catalog's source. */
+/** Keeps only providers available for routing without per-project opt-in. */
 export function supportedCatalog(catalog: Catalog): Catalog {
-  return { ...catalog, providers: catalog.providers.filter(({ provider }) => driverForProvider(provider)) };
+  return { ...catalog, providers: catalog.providers.filter(({ provider }) => {
+    const driver = driverForProvider(provider);
+    return driver && !driver.optIn;
+  }) };
 }

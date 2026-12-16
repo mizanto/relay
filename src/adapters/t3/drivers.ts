@@ -2,12 +2,14 @@
 export type Driver = {
   provider: string;
   effort: string;
-  speed: { option: string; standard: string | boolean };
+  speed?: { option: string; standard: string | boolean };
+  optIn?: boolean;
 };
 
 const drivers: Record<string, Driver> = {
   codex: { provider: "openai", effort: "reasoningEffort", speed: { option: "serviceTier", standard: "default" } },
   claudeAgent: { provider: "anthropic", effort: "effort", speed: { option: "fastMode", standard: false } },
+  opencode: { provider: "opencode-go", effort: "variant", optIn: true },
 };
 
 export function driverForKind(kind: string): Driver | undefined {

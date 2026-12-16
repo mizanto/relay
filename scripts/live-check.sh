@@ -30,7 +30,8 @@ Open ONE T3 thread in $PROJECT and send this (it uses parent-thread quota only):
 
 If a policy model is missing and the list is short, run: $0 run
 It prints which models to search for. Ask the same thread to call orchestrator_capabilities with
-search set to that exact ID and save the result to $LIVE/search-<MODEL>.json, then run it again.
+search set to that exact ID and save the result to $LIVE/search-<MODEL>.json. Create the parent
+directory first for IDs with a slash, then run it again.
 When capabilities.json exists, run: $0 run
 TEXT
     ;;
@@ -38,8 +39,8 @@ TEXT
     [ -f "$LIVE/capabilities.json" ] || { echo "Missing $LIVE/capabilities.json. Run '$0 prepare' first."; exit 1; }
     version() { node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).checks.find(c=>c.name===process.argv[2]);process.stdout.write(c&&c.status==="ok"?c.detail:"")' "$LIVE/check.json" "client:$1"; }
     flags=()
-    for pair in t3:--t3-version codex:--codex-version claude:--claude-version; do
-      v="$(version "${pair%%:*}")"; [ -n "$v" ] && flags+=("${pair##*:}" "$v")
+    for client in t3 codex claude opencode; do
+      v="$(version "$client")"; [ -n "$v" ] && flags+=("--$client-version" "$v")
     done
     rm -rf "$STATE"
     summary() { node -e '
@@ -50,9 +51,9 @@ TEXT
       }'; }
     echo "== import"
     node "$RELAY" catalog import --policy "$POLICY" --project "$PROJECT" --state-dir "$STATE" ${flags[@]+"${flags[@]}"} < "$LIVE/capabilities.json" | summary
-    for f in "$LIVE"/search-*.json; do
-      [ -e "$f" ] || continue
-      model="$(basename "$f" .json)"; model="${model#search-}"
+    for f in "$LIVE"/search-*.json "$LIVE"/search-*/*.json; do
+      [ -f "$f" ] || continue
+      model="${f#"$LIVE"/search-}"; model="${model%.json}"
       echo "== search $model"
       node "$RELAY" catalog import --policy "$POLICY" --project "$PROJECT" --state-dir "$STATE" --search "$model" < "$f" | summary
     done

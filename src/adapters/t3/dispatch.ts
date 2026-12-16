@@ -41,7 +41,9 @@ export function buildDispatch(input: {
   const driver = driverForProvider(route.provider);
   if (!driver) return undefined;
   const options: Dispatch["target"]["options"] = { [driver.effort]: route.effort };
-  if (catalogModel(input.catalog, route)?.speedOption !== false) options[driver.speed.option] = driver.speed.standard;
+  if (driver.speed && catalogModel(input.catalog, route)?.speedOption !== false) {
+    options[driver.speed.option] = driver.speed.standard;
+  }
   return {
     target: { providerInstanceId: route.instance, model: route.model, options },
     role: taskRole(request),

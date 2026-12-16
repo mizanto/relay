@@ -29,7 +29,7 @@ export function clientVersion(command: string, env: NodeJS.ProcessEnv = process.
   return /\d+\.\d+\.\d+[0-9A-Za-z.+_-]*/.exec(result.stdout)?.[0];
 }
 
-const clients = [["t3", "t3"], ["codex", "codex"], ["claude", "claude"]] as const;
+const clients = ["t3", "codex", "claude", "opencode"] as const;
 
 export function runCheck(args: string[]): number {
   let values;
@@ -102,8 +102,8 @@ export function checkSetup(options: CheckOptions) {
   }
 
   const detected: ClientVersions = {};
-  for (const [name, command] of clients) {
-    const version = clientVersion(command);
+  for (const name of clients) {
+    const version = clientVersion(name);
     if (version) detected[name] = version;
     add(`client:${name}`, version ? "ok" : "warn", version ?? "not found on PATH");
   }

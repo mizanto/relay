@@ -11,7 +11,9 @@ import { withState } from "../../src/cli/state.ts";
 
 const entry = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
 
-function fixture(t: TestContext, clients: Record<string, string> = { t3: "0.1.16", codex: "1.2.3", claude: "2.1.332" }) {
+function fixture(t: TestContext, clients: Record<string, string> = {
+  t3: "0.1.16", codex: "1.2.3", claude: "2.1.332", opencode: "2.5.1",
+}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-check-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, "bin");
@@ -52,10 +54,10 @@ test("a healthy setup passes, and clients only run with --version", (t) => {
   assert.equal(byName(output.checks, "policy").status, "ok");
   assert.equal(byName(output.checks, "state").status, "ok");
   assert.equal(byName(output.checks, "hosts").status, "warn");
-  assert.deepEqual(["t3", "codex", "claude"].map((name) => byName(output.checks, `client:${name}`).detail),
-    ["0.1.16", "1.2.3", "2.1.332"]);
+  assert.deepEqual(["t3", "codex", "claude", "opencode"].map((name) => byName(output.checks, `client:${name}`).detail),
+    ["0.1.16", "1.2.3", "2.1.332", "2.5.1"]);
   assert.deepEqual(readFileSync(f.log, "utf8").trim().split("\n").sort(),
-    ["claude --version", "codex --version", "t3 --version"]);
+    ["claude --version", "codex --version", "opencode --version", "t3 --version"]);
 });
 
 test("a missing client is a warning, not a failure", (t) => {
@@ -92,14 +94,15 @@ test("a current attestation and a stored catalog are reported without exposing d
     + `billing = "included_only"\nverified_on = ${today}\n`);
   const capabilities = readFileSync(new URL("../fixtures/t3/capabilities-full.json", import.meta.url), "utf8");
   const imported = spawnSync(process.execPath, [entry, "catalog", "import", "--policy", f.policy, "--project", f.project,
-    "--state-dir", f.state, "--codex-version", "1.2.0"], { input: capabilities, encoding: "utf8" });
+    "--state-dir", f.state, "--codex-version", "1.2.0", "--opencode-version", "2.5.0"],
+  { input: capabilities, encoding: "utf8" });
   assert.equal(imported.status, 0, imported.stderr);
   const { output } = f.run("--project", f.project);
   assert.equal(byName(output.checks, "hosts").status, "ok");
   assert.match(byName(output.checks, "hosts").detail, /1 with a current attestation/);
   const catalog = byName(output.checks, "catalog");
   assert.equal(catalog.status, "warn");
-  assert.match(catalog.detail, /version changed: codex/);
+  assert.match(catalog.detail, /version changed: codex, opencode/);
   assert.equal(byName(f.run("--project", join(f.dir, "missing")).output.checks, "project").status, "fail");
 });
 

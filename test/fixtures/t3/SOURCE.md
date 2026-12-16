@@ -15,6 +15,8 @@ Synthetic, minimal examples of the T3 Code orchestrator MCP contract. They conta
 | Short list and `omittedModels` | `apps/server/src/mcp/OrchestratorMcpService.ts`, `listCapabilityModels`, `LISTED_MODEL_LIMIT = 8` | 363, 383-424, 3216-3240 |
 | Unadvertised model and provider errors | same file, `requireAdvertisedModel` and target resolution | 530-548, 1925-2015 |
 
+`capabilities-opencode.json` uses the OpenCode instance and variants observed on 2026-12-16. It also includes a synthetic metered model from another OpenCode provider and the similar Flash Fast ID returned by the Flash search. See [the catalog results](../../../docs/model-routing/t3-live-checks.md#opencode-go-catalog-check).
+
 ## Verification
 
 The status and error lists in `contract.json` were compared with the pinned `orchestratorMcp.ts` on 2026-12-15. `test/adapters/t3/contract.test.ts` repeats the comparison when `T3_ORCHESTRATOR_MCP` points to that file, and always checks that each status and each failure code has exactly one fixture.
@@ -24,10 +26,10 @@ The status and error lists in `contract.json` were compared with the pinned `orc
 These findings shape the adapter. Relay reads them as absent, never as defaults.
 
 - **Tools and input formats.** A model entry has `id`, an optional `label`, `options`, and `favorite`. No field lists tools or accepted input types, so Relay leaves `tools` and `inputs` absent and routes become `unverified`.
-- **Standard speed.** There is no flag. Relay reads it from the model's options: the driver's speed option offers its standard value, or the model has no speed option at all.
+- **Standard speed.** There is no flag. When the driver exposes a speed option, Relay checks for its standard value. OpenCode exposes no speed option.
 - **Billing access.** No field reports the sign-in or billing type. Only the user's attestation in `hosts.toml` can.
-- **Client versions.** `orchestrator_capabilities` returns no T3, Codex, or Claude Code version. `relay catalog import` takes them as flags.
-- **Effort levels.** Option values are reported per driver. Codex uses `reasoningEffort` and Claude uses `effort`. Values beyond `low`, `medium`, and `high` exist and the policy never uses them.
+- **Client versions.** `orchestrator_capabilities` returns no T3, Codex, Claude Code, or OpenCode version. `relay catalog import` takes them as flags.
+- **Effort levels.** Option values are reported per driver. Codex uses `reasoningEffort`, Claude uses `effort`, and OpenCode uses `variant`. Relay normalizes the advertised values to `low`, `medium`, and `high`.
 - **Short list.** `omittedModels` counts visible models only. A model the user hid in T3 never appears, even in a search that finds nothing else. Relay therefore treats "not listed and `omittedModels` is zero after a search for its exact ID" as absent. This excludes the model, which is the safe direction.
 - **Failures.** A failure carries only a `code` and a `message`. The message is free text. Relay discards it.
 - **Result.** A delegation result has `status`, `executedModel` (nullable and optional), and free-text `summary` fields. Relay keeps only `status` and `executedModel`, and reads `executedModel` only to compare it with the requested model.

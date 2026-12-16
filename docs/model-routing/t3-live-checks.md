@@ -6,7 +6,7 @@ Run everything in a temporary state directory and with the repository's `config/
 
 ## Offline check
 
-`relay check` verifies the policy, `hosts.toml`, the state directory, Node 24, and the T3, Codex, and Claude Code versions. It runs only `<client> --version` and makes no model request. It exits with 1 if any check fails. Missing clients and unconfirmed billing are warnings.
+`relay check` verifies the policy, `hosts.toml`, the state directory, Node 24, and the T3, Codex, Claude Code, and OpenCode versions. It runs only `<client> --version` and makes no model request. It exits with 1 if any check fails. Missing clients and unconfirmed billing are warnings.
 
 ```sh
 node /Users/sergeybendak/Documents/projects/relay/dist/cli/main.js check \
@@ -47,12 +47,15 @@ The script runs these steps.
 
    ```sh
    node "$RELAY" catalog import --policy "$POLICY" --project "$PROJECT" --state-dir "$STATE" \
-     --t3-version <T3> --codex-version <CODEX> --claude-version <CLAUDE> < "$LIVE/capabilities.json"
+     --t3-version <T3> --codex-version <CODEX> --claude-version <CLAUDE> --opencode-version <OPENCODE> \
+     < "$LIVE/capabilities.json"
    ```
 
-   The summary lists each provider, instance, coverage, and the policy models with their efforts and speed. Diagnostics on stderr name excluded drivers and instances.
+   Omit the version flag for any client that `relay check` could not detect. The summary lists each provider, instance, coverage, and the policy models with their efforts and speed. Diagnostics on stderr name excluded drivers and instances.
 
 4. For each policy model that is missing and whose provider reports a short list, ask the same thread to search for the exact ID, save the result to `<LIVE>/search-<MODEL>.json`, and import it. The seven IDs are `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, `claude-haiku-5-5`, `claude-sonnet-5-5`, and `claude-opus-5-5`.
+
+   For an ID containing a slash, create the intermediate directory before saving. For example, save an Ember search to `$LIVE/search-opencode-go/muse-ember-1.1.json`.
 
    ```sh
    node "$RELAY" catalog import --policy "$POLICY" --project "$PROJECT" --state-dir "$STATE" \
@@ -98,6 +101,18 @@ Fill this in after the live run. Don't include task text or account data.
 | Recommendations for the five requests | Luna Low, Sol Medium (shared), Sonnet Medium (independent review), Astra Medium, Terra Medium. All `manual` with `project_not_allowed`. `unverified` lists `tools` or `inputs` as expected |
 | Schema differences from the pinned revision | None. Seven further drivers were excluded. Sonnet and Haiku have no speed option, so their dispatch has only the effort. The Anthropic instance ID is `claudeAgent` |
 | User decision on whether the recommendations are reasonable | Approved on 2026-12-15 |
+
+## OpenCode Go catalog check
+
+On 2026-12-16, after OpenCode was upgraded from 1.18.29 to 2.5.1, the OpenCode model list and T3 search confirmed Ember. T3 reported instance `opencode` with `canRunChildTask: true` and listed the three planned Go models. Each exposed only `variant`. The default `t3:default` sends no variant, so Relay always supplies an explicit value.
+
+| Model ID | Advertised variants besides `t3:default` |
+|---|---|
+| `opencode-go/muse-ember-1.1` | `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
+| `opencode-go/deepseek-v4.1-flash` | `low`, `high`, `max` |
+| `opencode-go/kimi-k3.1-pro` | `low`, `high`, `max` |
+
+The Flash search also returned `opencode-go/deepseek-v4.1-flash-fast`. Relay imports only model IDs that match the policy exactly. The check covered catalog visibility. Live dispatch and billing verification remain pending. [Gate 1 record](../plans/2026-12-16-relay-simplification-and-opencode-go.md#gate-1-go-account-user)
 
 ## Live delegation checks (iteration 4, task 4.3)
 

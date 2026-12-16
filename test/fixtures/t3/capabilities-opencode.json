@@ -1,0 +1,41 @@
+{
+  "providers": [
+    {
+      "providerInstanceId": "opencode",
+      "driverKind": "opencode",
+      "canRunChildTask": true,
+      "models": [
+        {
+          "id": "opencode-go/muse-ember-1.1",
+          "options": [
+            { "id": "variant", "default": "t3:default", "values": ["t3:default", "minimal", "low", "medium", "high", "xhigh", "max"] }
+          ]
+        },
+        {
+          "id": "opencode-go/deepseek-v4.1-flash",
+          "options": [
+            { "id": "variant", "default": "t3:default", "values": ["t3:default", "low", "high", "max"] }
+          ]
+        },
+        {
+          "id": "opencode-go/kimi-k3.1-pro",
+          "options": [
+            { "id": "variant", "default": "t3:default", "values": ["t3:default", "low", "high", "max"] }
+          ]
+        },
+        {
+          "id": "opencode-go/deepseek-v4.1-flash-fast",
+          "options": [
+            { "id": "variant", "default": "t3:default", "values": ["t3:default", "low", "high", "max"] }
+          ]
+        },
+        {
+          "id": "anthropic/claude-sonnet-5-5",
+          "options": [
+            { "id": "variant", "default": "t3:default", "values": ["t3:default", "low", "high"] }
+          ]
+        }
+      ]
+    }
+  ]
+}

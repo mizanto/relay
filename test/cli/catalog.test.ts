@@ -56,7 +56,8 @@ test("an import stores only policy fields, separately for each host and project"
   raw.providers[0].displayName = "DISPLAY_MARKER";
   raw.providers[0].models[0].label = "LABEL_MARKER";
   raw.providers[0].constraints = ["CONSTRAINT_MARKER"];
-  const imported = f.importCatalog(a, raw, "--t3-version", "0.1.16", "--codex-version", "1.2.3");
+  const imported = f.importCatalog(a, raw, "--t3-version", "0.1.16", "--codex-version", "1.2.3",
+    "--opencode-version", "2.5.1");
   assert.equal(imported.status, 0, imported.stderr);
   assert.doesNotMatch(imported.stdout + imported.stderr, /MARKER/);
   const output = JSON.parse(imported.stdout);
@@ -68,7 +69,7 @@ test("an import stores only policy fields, separately for each host and project"
   const stored = f.sql("SELECT host, catalog, versions FROM catalogs") as Array<{ host: string; catalog: string; versions: string }>;
   assert.equal(stored.length, 1);
   assert.doesNotMatch(readFileSync(join(f.state, "relay.sqlite")).toString("latin1"), /MARKER/);
-  assert.deepEqual(JSON.parse(stored[0]!.versions), { t3: "0.1.16", codex: "1.2.3" });
+  assert.deepEqual(JSON.parse(stored[0]!.versions), { t3: "0.1.16", codex: "1.2.3", opencode: "2.5.1" });
 
   assert.equal(f.route(a).action, "manual");
   assert.deepEqual(f.route(b).reasons, ["catalog_missing"]);
@@ -94,6 +95,8 @@ test("invalid capabilities, versions, and arguments are rejected with diagnostic
   assert.match(bad.stderr, /providers\.0\.providerInstanceId/);
   assert.doesNotMatch(bad.stderr, /SECRET_MARKER/);
   assert.equal(f.importCatalog(f.projects[0], t3("capabilities-full.json"), "--codex-version", "not a version").status, 1);
+  assert.match(f.importCatalog(f.projects[0], t3("capabilities-full.json"), "--opencode-version", "not a version").stderr,
+    /Invalid --opencode-version/);
   assert.equal(f.run(["catalog", "import", "--policy", f.policy], t3("capabilities-full.json")).status, 1);
 });
 

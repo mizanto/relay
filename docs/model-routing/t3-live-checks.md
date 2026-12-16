@@ -53,7 +53,7 @@ The script runs these steps.
 
    Omit the version flag for any client that `relay check` could not detect. The summary lists each provider, instance, coverage, and the policy models with their efforts and speed. Diagnostics on stderr name excluded drivers and instances.
 
-4. For each policy model that is missing and whose provider reports a short list, ask the same thread to search for the exact ID, save the result to `<LIVE>/search-<MODEL>.json`, and import it. The seven IDs are `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, `claude-haiku-5-5`, `claude-sonnet-5-5`, and `claude-opus-5-5`.
+4. For each policy model that is missing and whose provider reports a short list, ask the same thread to search for the exact ID, save the result to `<LIVE>/search-<MODEL>.json`, and import it. The eight IDs are `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, and `opencode-go/muse-ember-1.1`.
 
    For an ID containing a slash, create the intermediate directory before saving. For example, save an Ember search to `$LIVE/search-opencode-go/muse-ember-1.1.json`.
 

@@ -9,10 +9,6 @@ const name = z.string().min(1);
 const routeSchema = z.strictObject({ role: id, effort: effortSchema });
 export type RouteSpec = z.infer<typeof routeSchema>;
 
-export function allowsModelId(provider: string, model: string): boolean {
-  return provider !== "opencode-go" || /^opencode-go\/[^/\s]+$/.test(model);
-}
-
 const policySchema = z.strictObject({
   version: name,
   limits: z.strictObject({
@@ -46,9 +42,6 @@ const policySchema = z.strictObject({
     }
     if (policy.limits.forbidden_models.includes(role.model)) {
       issue(["roles", id, "model"], "Forbidden model");
-    }
-    if (!allowsModelId(role.provider, role.model)) {
-      issue(["roles", id, "model"], "Expected an opencode-go/ model ID for the Go subscription");
     }
   }
   const rows = new Set<number>();

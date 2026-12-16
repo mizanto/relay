@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { importCapabilities } from "../../../src/adapters/t3/catalog.ts";
+import { buildDispatch } from "../../../src/adapters/t3/dispatch.ts";
 import { routingCatalog } from "../../../src/cli/catalog-source.ts";
 import { resolveCheckout } from "../../../src/cli/checkout.ts";
 import { readPolicy } from "../../../src/cli/policy-file.ts";
+import { parsePolicy } from "../../../src/core/policy.ts";
 import { selectRoute } from "../../../src/core/route.ts";
 import { catalogObservedFor } from "../../../src/core/types.ts";
 import type { Request } from "../../../src/core/types.ts";
@@ -29,7 +31,6 @@ const goPolicy: typeof policy = {
     ...policy.roles,
     flash: { provider: "opencode-go", model: flash, max_effort: "high" },
     kimi: { provider: "opencode-go", model: kimi, max_effort: "high" },
-    metered: { provider: "opencode-go", model: metered, max_effort: "high" },
   },
 };
 
@@ -55,6 +56,24 @@ test("OpenCode import keeps exact policy IDs and normalizes variants at standard
   assert.deepEqual(excluded.catalog.providers, []);
   assert.deepEqual(excluded.diagnostics, ["provider_not_in_policy:opencode-go"]);
   assert.deepEqual(routingCatalog(catalog, hosts, checkout, now).providers, []);
+});
+
+test("the T3 adapter excludes metered and malformed Go role IDs from import and dispatch", () => {
+  const raw = fixture("capabilities-opencode.json");
+  const invalid = [metered, "opencode-go/", "opencode-go/nested/model", "opencode-go/model name", "opencode-go/model\n"];
+  const roles = { ...policy.roles };
+  for (const [index, model] of invalid.entries()) {
+    roles[`invalid-${index}`] = { ...policy.roles.ember!, model };
+    if (model !== metered) raw.providers[0].models.push({ ...raw.providers[0].models[0], id: model });
+  }
+  const { catalog } = importCapabilities(raw, { policy: parsePolicy({ ...policy, roles }), now });
+  assert.deepEqual(catalog.providers[0]?.models.map(({ model }) => model), [ember]);
+  const selected = route(catalog, { category: "explore_codebase" }).route;
+  assert.ok(selected);
+  for (const model of invalid) {
+    assert.equal(buildDispatch({ route: { ...selected, model }, request, decisionId: "test", attempt: 1,
+      isolation: "shared" }), undefined, JSON.stringify(model));
+  }
 });
 
 test("an explicit Go catalog retains only subscription model IDs", () => {

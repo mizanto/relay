@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { allowsModelId, effortSchema, type Policy } from "../../core/policy.ts";
+import { effortSchema, type Policy } from "../../core/policy.ts";
 import { CATALOG_LIFETIME, catalogSchema, type Catalog } from "../../core/types.ts";
-import { driverForKind, type Driver } from "./drivers.ts";
+import { allowsModelId, driverForKind, driverForProvider, type Driver } from "./drivers.ts";
 
 // Unknown fields are stripped on parse, so they can't reach storage or output.
 const optionValue = z.union([z.string(), z.boolean(), z.number()]);
@@ -38,7 +38,8 @@ function wantedModels(policy: Policy): Record<string, Set<string>> {
   const wanted: Record<string, Set<string>> = {};
   for (const provider of Object.keys(policy.providers)) wanted[provider] = new Set();
   for (const { provider, model } of Object.values(policy.roles)) {
-    if (allowsModelId(provider, model)) wanted[provider]?.add(model);
+    const driver = driverForProvider(provider);
+    if (driver && allowsModelId(driver, model)) wanted[provider]?.add(model);
   }
   return wanted;
 }

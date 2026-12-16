@@ -54,8 +54,6 @@ test("OpenCode dispatch uses the full model ID and only the explicit variant", (
   assert.deepEqual(buildDispatch({ route, request, decisionId: id, attempt: 1, isolation: "shared" })?.target, {
     providerInstanceId: "opencode", model: "opencode-go/muse-ember-1.1", options: { variant: "high" },
   });
-  assert.equal(buildDispatch({ route: { ...route, model: "anthropic/claude-sonnet-5-5" }, request,
-    decisionId: id, attempt: 1, isolation: "shared" }), undefined);
 });
 
 test("a provider without a driver entry gets no dispatch, and no output has unset or nonstandard values", () => {

@@ -8,6 +8,6 @@ test("src/core has no Node APIs, adapters, provider names, or T3 terms", () => {
   assert.ok(files.length > 0);
   for (const name of files) {
     const source = readFileSync(new URL(name, directory), "utf8");
-    assert.doesNotMatch(source, /node:|adapters|\bt3\b|codex|claude|openai|anthropic|orchestrator/i, name);
+    assert.doesNotMatch(source, /node:|adapters|\bt3\b|codex|claude|openai|anthropic|opencode|orchestrator/i, name);
   }
 });

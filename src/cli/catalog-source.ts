@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
-import { driverForProvider } from "../adapters/t3/drivers.ts";
+import { allowsModelId, driverForProvider } from "../adapters/t3/drivers.ts";
 import { attestationStatus, type HostConfig } from "../core/billing.ts";
-import { allowsModelId, type Policy } from "../core/policy.ts";
+import type { Policy } from "../core/policy.ts";
 import { catalogObservedFor, catalogSchema, type Catalog, type Decision } from "../core/types.ts";
 import type { Checkout } from "./checkout.ts";
 import { projectAllowed } from "./delegation.ts";
@@ -51,11 +51,13 @@ export function routingCatalog(catalog: Catalog, hosts: HostConfig, checkout: Ch
     const { provider, instance } = entry;
     const driver = driverForProvider(provider);
     if (!driver) return [];
-    if (!driver.optIn) return [entry];
-    const projects = hosts.instances[instance]?.projects;
-    if (!attestationStatus(hosts, instance, now, provider).current
-        || !projects || !projectAllowed({ ...hosts, allowedProjects: projects }, checkout)) return [];
-    return [{ ...entry, models: entry.models.filter(({ model }) => allowsModelId(provider, model)) }];
+    if (driver.optIn) {
+      const projects = hosts.instances[instance]?.projects;
+      if (!attestationStatus(hosts, instance, now, provider).current
+          || !projects || !projectAllowed({ ...hosts, allowedProjects: projects }, checkout)) return [];
+    }
+    if (driver.modelPrefix === undefined) return [entry];
+    return [{ ...entry, models: entry.models.filter(({ model }) => allowsModelId(driver, model)) }];
   });
   return { ...catalog, providers };
 }

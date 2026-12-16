@@ -1,6 +1,5 @@
-import { allowsModelId } from "../../core/policy.ts";
 import type { Catalog, Request, ResolvedRoute } from "../../core/types.ts";
-import { driverForProvider } from "./drivers.ts";
+import { allowsModelId, driverForProvider } from "./drivers.ts";
 
 export type Dispatch = {
   target: { providerInstanceId: string; model: string; options: Record<string, string | boolean> };
@@ -40,7 +39,7 @@ export function buildDispatch(input: {
 }): Dispatch | undefined {
   const { route, request, decisionId, attempt, isolation } = input;
   const driver = driverForProvider(route.provider);
-  if (!driver || !allowsModelId(route.provider, route.model)) return undefined;
+  if (!driver || !allowsModelId(driver, route.model)) return undefined;
   const options: Dispatch["target"]["options"] = { [driver.effort]: route.effort };
   if (driver.speed && catalogModel(input.catalog, route)?.speedOption !== false) {
     options[driver.speed.option] = driver.speed.standard;

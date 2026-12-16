@@ -1,6 +1,6 @@
 # Simplify Relay and add OpenCode Go
 
-- **Status:** Approved on 2026-12-16. Iterations 1 and 2 are complete on `main`. Relay 0.2.0 is installed and Go is on for this repository. The `relay_check` from Codex in 2.4 and all live Go runs are pending
+- **Status:** Approved on 2026-12-16. Iterations 1 and 2 are complete on `main`. Relay 0.2.0 is installed and Go is on for this repository. The `relay_check` from Codex in 2.4 and all live Go runs are pending. Iteration 5 was added later and hasn't started
 - **Created:** 2026-12-16
 - **Baseline:** `main` at `66adaa8`. The installed Relay 0.1.0 is byte-identical to a build of this commit, and `npm run check` passes on it
 - **Branch:** `main`. The user chose to commit there directly from iteration 2 on. Iteration 1 was fast-forwarded from `refactor/relay-scope`. Pushing is a separate decision
@@ -38,6 +38,7 @@ The earlier proposals were partly written against `f13f7d4`, before controlled d
 | Billing proof | The same user attestation as the other providers, plus a Go checklist and a balance comparison in the live check. A cryptographic link between credential, workspace, and child isn't available, so it isn't a requirement |
 | Independence | Keep comparing providers. The chosen Go models come from families the other two subscriptions don't offer. Add family rules only if a GPT or Claude model is ever routed through Go |
 | Policy size | Four primary routes in three waves: rows 12, then 15 and 16, then 22. Leave the other 32 rows alone |
+| Request interface | Task roles with a complexity level are the proposed main input. The 36 categories stay as the internal policy and as a precise alternative. See [the design](../model-routing/README.md#task-roles). Test classification before building it, and don't change the request during the live Go runs |
 | Effort | Keep `low`, `medium`, and `high`. Every proposed Go route fits |
 
 **Safety invariants.** Every task preserves these: no launch without an allowlisted project and a current included-only attestation, manual choices win, the same inputs give the same route, one shared writer per checkout, at most two children and three attempts, and no automatic retry after an unclear outcome.
@@ -53,11 +54,13 @@ flowchart LR
   G2 --> I3[3. Live check and first route]
   I3 --> G3{{Gate 3: expand?}}
   G3 --> I4[4. Later waves]
+  G2 --> I5[5. Task roles]
 ```
 
 - **Iteration 1 is useful alone.** It ships even if Go is never enabled.
 - **Minimum viable delivery is iterations 1 to 3**, with Go handling only codebase exploration (row 12). This proves the path, not the savings. Real relief for ChatGPT Plus can only come from wave B, which moves fixes and tests.
 - **Iteration 1 comes first** because the short-list fix is a prerequisite for Go, and the smaller report contract changes the same files and instructions.
+- **Iteration 5 needs only gate 2.** It doesn't depend on Go results. Finish the runs in 3.1 before installing anything from it. Don't release it together with a route change from iteration 4, or a change in results can't be traced to either one.
 
 ## How to run this plan in T3
 
@@ -224,6 +227,39 @@ Each wave is one policy change, one install, and the same ten-task check. Reuse 
 
 Wave B decides whether Go is worth paying for. The [impact estimate](../model-routing/opencode-go/pilot.md#what-would-make-plus-sustainable) puts the Plus reduction needed at about 40%, which its balanced scenario reaches only at the upper edge.
 
+## Iteration 5: Task roles
+
+**Result:** a mistyped category no longer turns routing off. There is also evidence on whether parents classify at least as well with roles as with categories and, if they do, a simpler request. The [role table](../model-routing/README.md#task-roles) is the design. Routes for the 36 categories stay the same.
+
+- [ ] **5.1 Return an error for an unknown category**
+  - Route: `localized_fix`, normal risk, write. Expected: Sol Low. The limit of 12 children covered iterations 1 and 2, so agree on a new one first or do this in the parent
+  - Files: `src/core/route.ts`, `src/cli/route.ts`, `src/mcp/main.ts`, `package.json`, `package-lock.json`, matching tests, `docs/model-routing/t3-router.md`, `docs/model-routing/t3-setup.md`
+  - Problem: `category` is a free string, and neither the MCP tool nor the global instruction lists valid values. An unknown one returns `direct` before independence is considered. A probe on December 16 sent `code_review`, `security_review`, and `architecture_review` with high risk, and all three returned `direct` with `unknown_category`. A misspelled name therefore turns routing off, and the parent sees an ordinary answer to do the work itself. The installed 0.2.0 was built from the same code.
+  - Change: Return `stop` with `unknown_category` and the valid category IDs. Keep the earlier depth and manual-selection answers. List the category IDs from the policy in the `relay_route` schema description. Update the instruction so that the parent corrects the category and asks again. Set package version 0.2.1.
+  - Verify: An unknown category never returns `direct` at depth zero without a manual selection, including for a small low-risk task and with `independentFrom`. It reserves no slot. Every valid category keeps its current decision. The MCP stdio test finds all 36 IDs in the schema.
+  - Install with user approval. This is useful even if roles are rejected. The policy and database don't change.
+
+- [ ] **5.2 Compare roles with categories before writing code**
+  - Files: `docs/model-routing/t3-pilot.md`
+  - Change: Choose 12 real tasks: at least one per role, two of complex outside research, and one that fits no role well. The user writes down the acceptable policy rows for each task first. Then a Codex parent and a Claude parent classify every task twice in fresh threads, once with the category list and once with the role table. Launch no children.
+  - Verify: Record per method how often the chosen row is acceptable, how often complexity is too low, and which tasks needed a category. Don't record task text.
+  - Decide with the user: Continue if roles are at least as accurate as categories and don't underrate complexity more often. Otherwise keep categories, which 5.1 already makes visible to the parent, and skip 5.3. Twelve tasks can expose a bad design but can't prove a small difference.
+
+- [ ] **5.3 Accept a role in the request**
+  - Depends on: 5.2 and a decision to continue
+  - Route: `implement_feature`, normal risk, write. Expected: Sol Medium
+  - Files: `config/policy.toml`, `src/core/policy.ts`, `src/core/types.ts`, `src/cli/route.ts`, `src/cli/report.ts`, `src/mcp/main.ts`, `src/mcp/tools.ts`, matching tests, `docs/model-routing/policy.md`, `docs/model-routing/t3-router.md`, `docs/model-routing/t3-setup.md`, `AGENTS.md`
+  - Change: Add `[profiles.*]` with a description and the categories for `simple`, `normal`, and `complex`. Accept either `category` or `profile` with `complexity`, never both. Resolve a profile to its category before route selection, so that selection and attempt rules don't change. Resolve the request sent with a failed check the same way. Return the profile and the resolved category with the decision. List profiles in the MCP schema. Set new policy and package versions.
+  - Verify: For every cell, a role request gives the same decision as its category, including fallback, escalation, high risk, and independence. Policy validation rejects a profile that names a missing category. An unknown role, a missing complexity, or both inputs together return an error and reserve nothing. All existing category requests keep their decisions.
+  - Before installing: Earlier versions reject a policy with `profiles`, because the schema is strict. Follow the order in gate 2: close open decisions, repoint and restart both clients, then install the policy.
+
+- [ ] **5.4 Try complex outside research (user approval before the first launch)**
+  - Files: `docs/model-routing/t3-pilot.md`, then `docs/model-routing/policy.md` and `config/policy.toml` if the result supports a change
+  - Change: Run the two complex research tasks from 5.2 on Terra Medium, Sol High, and Astra Medium with the same brief. This is six children and needs a new child limit.
+  - Verify: The parent checks every cited source and looks for missing evidence. Propose a new policy row only if a stronger model fixes a failure that Terra Medium shows. Two tasks give a provisional signal.
+
+**Rollback:** Go back to category requests and the previous build and policy, using the order in gate 2. Open decisions must be closed first.
+
 ## Deferred
 
 | Item | Revisit when |
@@ -235,6 +271,10 @@ Wave B decides whether Go is worth paying for. The [impact estimate](../model-ro
 | Removing progress reports, epochs, or fingerprints | The scorecard shows they never fire, or T3 offers an equivalent guarantee |
 | Moving the row 22 to row 23 upgrade into policy data | The policy schema changes for another reason. An older policy file could silently lose the upgrade |
 | Decision models (`jev-1.14`, `gemini-decision-1`, `gpt-6-luna-decision`) | The scorecard shows that parents often choose the wrong category or risk. See [below](#decision-models) |
+| Hook that refuses a `delegate_task` call without a matching Relay offer | Parents bypass Relay in practice. First confirm that the hook fires in both clients under T3. It must check calls, not rewrite them |
+| Roles for native Claude and Codex agents | The user has personal agents to route. Neither client has a user-level agent today, and these launches can't change provider |
+| Mapping skills to roles | Parents keep choosing the wrong role when a skill delegates |
+| Separate product research role | Trials show that it needs a different model or effort from other outside research |
 | MCP tool for catalog import | Weekly refreshes still interrupt work |
 | Family and execution-domain independence, opaque effort levels, multiple accounts, other harnesses | A real route or client needs one |
 
@@ -263,6 +303,7 @@ If misclassification proves to be a real problem, first compare one decision mod
 | A seven-day catalog is out of date | T3 rejects missing models. An OpenCode variant could be dropped silently, so reimport before each Go live session |
 | A single final report weakens recovery after a lost launch response | Writes still report `started`. Repeated offers keep the same `clientRequestId`, which T3 deduplicates within a session |
 | Building this plan uses scarce Plus quota, since implementation routes go to OpenAI | Limit of 12 children. With `relay provider disable openai --until <time>`, Relay uses the Anthropic fallbacks |
+| A parent underrates complexity and gets a weaker model | Concrete criteria in the role table, measured in 5.2. A failed check still escalates, and high risk still deepens a routine review |
 | A Codex child's sandbox blocks part of `npm run check` | The parent always reruns the full check before reporting |
 
 ## Open questions
@@ -295,3 +336,4 @@ None block the start. Gate 2 still needs approval for each user-level change, an
 - 2026-12-16. Gate 2, with the user's approval. Relay 0.2.0 was built from `96c8e4b` and installed beside 0.1.0. Both MCP entries point to it, and after a restart no 0.1.0 process remained. With the new policy and no Go instance, row 12 still chose Terra Medium. Go was then added to `hosts.toml` for this checkout only, and a fresh catalog was imported from the raw T3 results with a search for Ember. Row 12 now chooses Ember High here, and `relay check` passes with three current attestations. The routes were read against a copy of the state, so no decision was stored. Backups sit beside each changed file. The user-level instructions are unchanged, so task 2.4 stays open. No Go model has been called.
 - 2026-12-16. With the user's approval, the `delegate` rule in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` was replaced with the one in the setup guide, and nothing else in those files changed. `relay_check` passed through the installed 0.2.0 MCP server from a Claude session. The same check from Codex runs with the first Codex child in task 3.1 and then closes 2.4.
 - 2026-12-16. The user chose OpenCode for the parent of the first Go run in task 3.1: DeepSeek V4.1 Flash High, selected by hand. It replaces one of the two Claude parents, and the Codex run stays. The policy for session orchestration is unchanged. The Relay 0.2.0 MCP server was added to the user's OpenCode configuration with their approval, after a temporary OpenCode 2.5.1 server connected to it. Balance and usage readings for this run cover both the parent and the Ember child. The answer also gets a separate check outside the Flash thread.
+- 2026-12-16. Role-based routing was reviewed as an alternative to the 36 categories. The user chose to separate code exploration from outside research and asked to record the design. Roles become a proposed input that maps to existing rows. The review found that unknown categories return `direct`, which is now task 5.1. Only documentation changed, and no routed children were launched.

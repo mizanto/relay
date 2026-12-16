@@ -104,25 +104,25 @@ The current T3 (0.1.16) and the installed Relay 0.1.0 execute this plan, so the 
 
 **Result:** the scope is written down, unused code is gone, and delegation needs fewer calls and refreshes. Routes for all 36 rows stay the same.
 
-- [ ] **1.1 Write down the scope**
+- [x] **1.1 Write down the scope**
   - Route: `technical_documentation`, normal risk, write. Expected: Terra Medium
   - Files: `AGENTS.md`, `README.md`, `docs/model-routing/README.md`, `docs/model-routing/mvp.md`, `docs/model-routing/t3-router.md`, `docs/model-routing/scope-review.md`, `docs/plans/2026-12-16-routing-and-go.md`
   - Change: Add the scope text from [the review](../model-routing/scope-review.md#scope-text-for-contributors) to `AGENTS.md` and the architecture page. Mark managed launches, the supervisor, checkpoint storage, and quota-headroom scoring as out of scope and remove their design text. Keep the manual handoff. Add a "Superseded by" line to the two proposals without changing their content, and link this plan from the README.
   - Verify: No page still presents `relay run` or the supervisor as planned work. Relative links resolve. `npm run check` passes, including policy parity.
 
-- [ ] **1.2 Remove unused code**
+- [x] **1.2 Remove unused code**
   - Route: `mechanical_changes`, normal risk, write. Expected: Terra Medium
   - Files: `src/core/route.ts`, `src/core/types.ts`, `src/cli/state.ts`, `src/cli/route.ts`, their tests, `test/fixtures/*`, `docs/model-routing/t3-router.md`
   - Change: Remove `quotaExhausted`, `QUOTA_LIFETIME`, the quota schema, and the `account` and `quotaGroup` catalog fields. Move `recordReservation` from `state.ts` into test support, because only two fixtures call it. Drop the `readCatalog` re-export from `route.ts`. Keep the `quota_exhausted` report cause, which still disables a provider until its reset.
   - Verify: Run `graft callers` on each symbol before removing it. Catalogs written by 0.1.0 still load, because its importer never sets the removed fields. The lifecycle test that uses `account` as a credential marker still proves that secrets are not stored. No test other than the quota test is deleted.
 
-- [ ] **1.3 Ask for fewer catalog refreshes**
+- [x] **1.3 Ask for fewer catalog refreshes**
   - Route: `localized_fix`, normal risk, write. Expected: Sol Low
   - Files: `src/core/route.ts`, `src/core/types.ts`, `src/adapters/t3/catalog.ts`, `src/cli/check.ts`, matching tests, `docs/model-routing/t3-router.md`, `docs/model-routing/t3-setup.md`
   - Change: In `inspectCandidates`, merge the short-list pass into the main loop. Check policy limits and provider disables first. A hidden model asks for a refresh only if no earlier candidate is eligible, and then the answer still lists every hidden model that isn't excluded for another reason. Export one `CATALOG_LIFETIME` of seven days from `types.ts` and use it in all three places that define 24 hours today.
   - Verify: New tests cover an eligible primary with a hidden fallback (routes to the primary), a hidden primary with an eligible fallback (refresh), and a hidden model of a disabled provider (no refresh). Fixed-clock tests cover both sides of seven days. The "never loops" tests still pass.
 
-- [ ] **1.4 Accept one final report**
+- [x] **1.4 Accept one final report**
   - Route: `implement_feature`, normal risk, write. Expected: Sol Medium
   - Files: `src/cli/report.ts`, `test/cli/lifecycle.test.ts`, `test/cli/delegation.test.ts`, `test/mcp/stdio.test.ts`, `docs/model-routing/t3-router.md`, `docs/model-routing/t3-setup.md`
   - Change: In the `offered` phase, also accept `passed`, `quality_failure`, `unavailable`, and `model_mismatch`. Record the started attempt first, in the same transaction, then apply the outcome as if the task were running. Do the same for a decision held as `unknown` from `offered`. By reading the code, a failed check reported there stops with `no_attempt` today instead of escalating, so reproduce that first. Run the fingerprint check for these reports too, since it is currently skipped while a decision is `offered`. Update the instruction text: report `started` for writes, one final report for reads, and no progress reports.
@@ -285,3 +285,4 @@ None block the start. Gate 2 still needs approval for each user-level change, an
 - 2026-12-16. The catalog part of gate 1 passed. One Claude Haiku Low thread in T3 called `orchestrator_capabilities` four times and launched no children. The values are the agent's copy of the tool results. No Go model was called.
 - 2026-12-16. The user confirmed the Go billing points in the console, so gate 1 is closed. This is the user's statement. Task 3.1 still compares the balance before and after the first Go children. `hosts.toml` wasn't changed.
 - 2026-12-16. The user approved the plan. This checkout was added to `allowed_projects`, with the previous file kept as `hosts.toml.bak-2026-12-16`. The plan and research were committed to `refactor/relay-scope`.
+- 2026-12-16. Iteration 1 ran through T3 with the installed Relay 0.1.0: four implementation children (Terra Medium, Terra Medium, Sol Low, Sol Medium) and one review child (Sonnet Medium). All routes matched the plan. The catalog was missing and was imported by the parent. Auto mode twice gave no verdict on a `relay_route` call batched with a commit, and the call was resent alone. The review found no bug. Its gaps are noted in the scorecard thread and not fixed.

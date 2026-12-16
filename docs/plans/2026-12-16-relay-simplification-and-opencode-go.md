@@ -1,0 +1,287 @@
+# Simplify Relay and add OpenCode Go
+
+- **Status:** Approved on 2026-12-16. Iteration 1 is ready to start
+- **Created:** 2026-12-16
+- **Baseline:** `main` at `66adaa8`. The installed Relay 0.1.0 is byte-identical to a build of this commit, and `npm run check` passes on it
+- **Branches:** `refactor/relay-scope` for iteration 1, `feat/opencode-go` for iterations 2 and 3
+- **Replaces:** the delivery order in [the joint proposal](2026-12-16-routing-and-go.md) and the sequence in [the Go pilot](../model-routing/opencode-go/pilot.md#delivery-sequence). Their research stays as the evidence base
+
+## Goal
+
+Relay does one job: it picks an eligible model and effort for a task the caller has already defined. It does that with less code and fewer calls per delegation. OpenCode Go becomes a third subscription that can be switched on per project, and the two-subscription behavior is unchanged whenever Go is off.
+
+## What the code review changed
+
+The earlier proposals were partly written against `f13f7d4`, before controlled delegation was merged. These facts were checked against the baseline.
+
+| Finding | Evidence | Consequence |
+|---|---|---|
+| The shared eligibility path already exists. First offer, fallback, escalation, option retry, and replay all use `inspectCandidates`, and every offer passes `gateDelegation` | Callers of both functions: `selectRoute`, `nextAttempt`, `retryRoute`, `replay`, `offer`, `decideRoute` | Drop stages 1 and 2 of the joint proposal. `selectRoute` is also already pure, so no new request projection is needed |
+| A provider missing from the catalog is skipped, and the incumbents keep their order | Probe: Ember as primary with no Go in the catalog gives Terra Medium with `model_absent` | "Go is off" can mean "Go is not in the catalog". No new eligibility state is needed |
+| A hidden model in a short list blocks the route even when an earlier candidate is eligible, and even when its provider is disabled | Probe: both cases return `refresh_catalog` | Must be fixed before Go, because OpenCode can list more models than T3's limit of eight |
+| Quota snapshots have no producer | `quota`, `account`, and `quotaGroup` are only set in tests | Remove them |
+| Go's models share one allowance | [Go contract](../model-routing/opencode-go/README.md#subscription-contract) | The existing provider-wide disable has the right scope. No quota import is needed |
+| OpenCode can run children in T3 since the user enabled it on December 16. T3 lists 8 of its models and omits 32. Ember and Kimi are hidden and appear only in an exact search, while Flash is listed | Live catalog from T3 0.1.16 with OpenCode 2.5.1 | Each import needs a search for every policy model T3 hides. Without task 1.3, a hidden Go fallback would block routes to the incumbents |
+| OpenCode is connected to Go. The old 1.18.29 cached a list without the three planned models until it was refreshed | Local check on December 16. OpenCode 2.5.1 now lists Ember, V4.1 Flash, and Kimi K3.1 Pro among 32 Go models and 11 other OpenCode models | Check OpenCode's own list before every catalog import. Expect T3 to shorten the list, so task 1.3 is required |
+| T3 calls OpenCode 1.x support limited and supports 2.x from 2.0.18. It advertises the `variant` option for both | Pinned [`status.ts`](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/packages/provider-opencode/src/server/status.ts) and [user guide](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/docs/user/providers-opencode.md) | OpenCode was upgraded to 2.5.1 before any live check, so the checks don't have to be repeated |
+| No child has been launched through the MCP route yet | [MCP verification](../model-routing/t3-live-checks.md#local-mcp-verification-iteration-5-task-51) | Building this plan through T3 tests that path on real work |
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Responsibility | The parent decides what to delegate, writes the brief, verifies, and recovers. T3 runs the child. Relay selects, gates, and reserves |
+| Safety state | Keep slots, epochs, fingerprints, replay checks, and the attempt limit. T3 has no known cross-thread writer lock, so removing them now would lose protection |
+| Reporting | One report per finished read task is enough. `started` stays recommended for writes. Progress reports stay accepted but are no longer asked for |
+| Catalog lifetime | Seven days instead of 24 hours, as an upper limit. Reimport earlier after a client update, which `relay check` reports, or after a rejected dispatch. A stale entry normally costs one rejected dispatch, which uses no attempt. A daily refresh costs a catalog call, a file, an import, and up to one search per hidden model. Revisit if the scorecard shows more than one rejection caused by a stale catalog |
+| Turning Go on | An `opt_in` driver is visible only when `hosts.toml` binds its instance, lists the project in `projects`, and has a current attestation. Otherwise Relay behaves as if Go didn't exist |
+| Billing proof | The same user attestation as the other providers, plus a Go checklist and a balance comparison in the live check. A cryptographic link between credential, workspace, and child isn't available, so it isn't a requirement |
+| Independence | Keep comparing providers. The chosen Go models come from families the other two subscriptions don't offer. Add family rules only if a GPT or Claude model is ever routed through Go |
+| Policy size | Four primary routes in three waves: rows 12, then 15 and 16, then 22. Leave the other 32 rows alone |
+| Effort | Keep `low`, `medium`, and `high`. Every proposed Go route fits |
+
+**Safety invariants.** Every task preserves these: no launch without an allowlisted project and a current included-only attestation, manual choices win, the same inputs give the same route, one shared writer per checkout, at most two children and three attempts, and no automatic retry after an unclear outcome.
+
+## Delivery order
+
+```mermaid
+flowchart LR
+  G0{{Gate 0: prepare T3}} --> I1[1. Simplify]
+  I1 --> G1{{Gate 1: Go account}}
+  G1 --> I2[2. Go adapter, offline]
+  I2 --> G2{{Gate 2: install and enable}}
+  G2 --> I3[3. Live check and first route]
+  I3 --> G3{{Gate 3: expand?}}
+  G3 --> I4[4. Later waves]
+```
+
+- **Iteration 1 is useful alone.** It ships even if Go is never enabled.
+- **Minimum viable delivery is iterations 1 to 3**, with Go handling only codebase exploration (row 12). This proves the path, not the savings. Real relief for ChatGPT Plus can only come from wave B, which moves fixes and tests.
+- **Iteration 1 comes first** because the short-list fix is a prerequisite for Go, and the smaller report contract changes the same files and instructions.
+
+## How to run this plan in T3
+
+The current T3 (0.1.16) and the installed Relay 0.1.0 execute this plan, so the work doubles as a test of both. The installed copy, its policy, and its state stay unchanged until gate 2. Code under development can't affect the router that schedules it.
+
+**Parent.** Open a T3 thread on Claude Sonnet Medium in `auto` mode, with the Relay checkout as the project. Claude can run the catalog import in this mode, while Codex's sandbox can't write Relay's state. Use one fresh thread per iteration.
+
+**Start of a thread**
+
+1. Read [AGENTS.md](../../AGENTS.md), this section, the decisions above, the current iteration, and the [log](#log).
+2. Call `relay_check` with the checkout root. If the catalog is missing or expired, refresh it:
+   - Call `orchestrator_capabilities` and save the unchanged result outside the repository.
+   - Run `node ~/.local/share/relay/0.1.0/dist/cli/main.js catalog import --policy ~/.config/model-routing/policy.toml --project "$PWD" < FILE`, adding the client version flags from `relay_check`. Use the absolute path to Node 24 if the shell can't find it.
+3. Call `relay_status`. Stop if a slot is already held for this checkout.
+
+**Each task**
+
+1. Call `relay_route` with the task's `Route` values, `size: "normal"`, `needs: ["shell"]`, `depth: 0`, and the checkout root. Compare the answer with the expected route. If they differ, record it and follow Relay's answer, not the table.
+2. On `delegate`, call `delegate_task` with the arguments unchanged plus the brief below. Report `started`.
+3. Don't edit, commit, or start other work in the checkout while the child runs. Two writers would conflict, and a change during a review invalidates its fingerprint.
+4. When the child finishes, read the diff, run the task's check and `npm run check` yourself, and only then report the T3 result with `check: "passed"` or `check: "failed"`. A failed check also needs the original `request`. Follow Relay's escalation and send only the unresolved part.
+5. After the report is accepted, commit the task, tick its checkbox, and add a scorecard row.
+
+**Brief for a child**
+
+> Work in the current checkout on branch `<branch>`. Read `AGENTS.md`, then "Decisions" and task `<number>` in `docs/plans/2026-12-16-relay-simplification-and-opencode-go.md`. Do only that task. Write the tests first. Use graft to find code. Run `npm run check`. Don't commit, don't delegate, don't edit the plan, and don't read or change anything under `~/.config/model-routing` or `~/.local`. If the code contradicts the task, stop and say so. Return the changed files, the check result, and open questions in under 200 words.
+
+**If routing fails.** For `manual`, `stop`, or an unavailable tool, record the reason and do the task in the parent thread if that is safe. Never edit the installed Relay, its policy, or its state to get past a refusal. Release a slot only after confirming that its child stopped.
+
+**Scorecard.** Create `docs/model-routing/t3-pilot.md` with one row per task: category, expected and actual route, `observedModel`, first check passed or not, escalations, Relay calls, manual interventions, and elapsed time. Don't record task text or account data. These rows count toward the [earlier pilot](2026-12-15-t3-router.md#iteration-5-pilot), which still needs image, document, and architecture examples.
+
+**The run is a success** when every delegated child ran on the requested model, no slot was left behind, no child was duplicated, no second writer was admitted, and the parent never had to bypass Relay. Anything else is a finding to log, not a reason to stop unless safety is affected.
+
+## Gate 0: Prepare (user)
+
+- [x] **0.1 Approve and prepare the first run**
+  - Review this plan and the [open questions](#open-questions).
+  - Commit the research files and this plan to `refactor/relay-scope`, or approve the parent doing so. Approve one commit per finished task on the feature branches. Pushing and merging stay separate decisions.
+  - Add this checkout to `allowed_projects` in `~/.config/model-routing/hosts.toml`. This allows OpenAI and Anthropic children to receive this repository's content.
+  - Agree on a limit of 12 child tasks for iterations 1 and 2. The plan needs nine: seven implementation tasks and two reviews. The rest is room for escalations.
+  - Verify: `relay_check` shows the project and both attestations as current. Passed on December 16. The first T3 thread imports the missing catalog, as described in [How to run this plan in T3](#how-to-run-this-plan-in-t3).
+
+## Iteration 1: Simplify
+
+**Result:** the scope is written down, unused code is gone, and delegation needs fewer calls and refreshes. Routes for all 36 rows stay the same.
+
+- [ ] **1.1 Write down the scope**
+  - Route: `technical_documentation`, normal risk, write. Expected: Terra Medium
+  - Files: `AGENTS.md`, `README.md`, `docs/model-routing/README.md`, `docs/model-routing/mvp.md`, `docs/model-routing/t3-router.md`, `docs/model-routing/scope-review.md`, `docs/plans/2026-12-16-routing-and-go.md`
+  - Change: Add the scope text from [the review](../model-routing/scope-review.md#scope-text-for-contributors) to `AGENTS.md` and the architecture page. Mark managed launches, the supervisor, checkpoint storage, and quota-headroom scoring as out of scope and remove their design text. Keep the manual handoff. Add a "Superseded by" line to the two proposals without changing their content, and link this plan from the README.
+  - Verify: No page still presents `relay run` or the supervisor as planned work. Relative links resolve. `npm run check` passes, including policy parity.
+
+- [ ] **1.2 Remove unused code**
+  - Route: `mechanical_changes`, normal risk, write. Expected: Terra Medium
+  - Files: `src/core/route.ts`, `src/core/types.ts`, `src/cli/state.ts`, `src/cli/route.ts`, their tests, `test/fixtures/*`, `docs/model-routing/t3-router.md`
+  - Change: Remove `quotaExhausted`, `QUOTA_LIFETIME`, the quota schema, and the `account` and `quotaGroup` catalog fields. Move `recordReservation` from `state.ts` into test support, because only two fixtures call it. Drop the `readCatalog` re-export from `route.ts`. Keep the `quota_exhausted` report cause, which still disables a provider until its reset.
+  - Verify: Run `graft callers` on each symbol before removing it. Catalogs written by 0.1.0 still load, because its importer never sets the removed fields. The lifecycle test that uses `account` as a credential marker still proves that secrets are not stored. No test other than the quota test is deleted.
+
+- [ ] **1.3 Ask for fewer catalog refreshes**
+  - Route: `localized_fix`, normal risk, write. Expected: Sol Low
+  - Files: `src/core/route.ts`, `src/core/types.ts`, `src/adapters/t3/catalog.ts`, `src/cli/check.ts`, matching tests, `docs/model-routing/t3-router.md`, `docs/model-routing/t3-setup.md`
+  - Change: In `inspectCandidates`, merge the short-list pass into the main loop. Check policy limits and provider disables first. A hidden model asks for a refresh only if no earlier candidate is eligible, and then the answer still lists every hidden model that isn't excluded for another reason. Export one `CATALOG_LIFETIME` of seven days from `types.ts` and use it in all three places that define 24 hours today.
+  - Verify: New tests cover an eligible primary with a hidden fallback (routes to the primary), a hidden primary with an eligible fallback (refresh), and a hidden model of a disabled provider (no refresh). Fixed-clock tests cover both sides of seven days. The "never loops" tests still pass.
+
+- [ ] **1.4 Accept one final report**
+  - Route: `implement_feature`, normal risk, write. Expected: Sol Medium
+  - Files: `src/cli/report.ts`, `test/cli/lifecycle.test.ts`, `test/cli/delegation.test.ts`, `test/mcp/stdio.test.ts`, `docs/model-routing/t3-router.md`, `docs/model-routing/t3-setup.md`
+  - Change: In the `offered` phase, also accept `passed`, `quality_failure`, `unavailable`, and `model_mismatch`. Record the started attempt first, in the same transaction, then apply the outcome as if the task were running. Do the same for a decision held as `unknown` from `offered`. By reading the code, a failed check reported there stops with `no_attempt` today instead of escalating, so reproduce that first. Run the fingerprint check for these reports too, since it is currently skipped while a decision is `offered`. Update the instruction text: report `started` for writes, one final report for reads, and no progress reports.
+  - Verify: For each of the four outcomes, one report gives the same final state, attempts, slot, and next offer as `started` followed by that outcome. A reader that changed the checkout still ends with `checkout_changed`. Duplicate and out-of-order reports behave as before. Every old report sequence still passes.
+
+**Finish:** Delegate a `routine_review` (read, normal risk, `independentFrom: "openai"`, expected Sonnet Medium) of the branch diff, focused on 1.3 and 1.4. Reproduce each finding before fixing it. Show the user the scorecard and ask whether to merge.
+
+**Rollback:** Revert the affected commit. Nothing is installed yet and the database schema doesn't change.
+
+## Gate 1: Go account (user)
+
+Stop here if any answer is no. Iteration 1 stands alone, and no adapter is written for a provider that can't be used.
+
+- [x] **1.5 Confirm the account and read the live catalog**
+  - Done on December 16: the user connected a Go subscription, and OpenCode was upgraded from 1.18.29 to 2.5.1. The Go key is still stored, and the three planned models are listed. No model request has tested the key yet.
+  - OpenCode stores the Go credential as an API key, which doesn't prove by itself that the subscription pays. The user's check below is the basis for `sign_in = "subscription"` at gate 2.
+  - Done on December 16: OpenCode is enabled in T3. Instance `opencode` has `canRunChildTask: true`. The only option is `variant`, with the default `t3:default`, which sends no variant, so Relay must always send one. There is no speed option.
+
+    | Model | `variant` values besides `t3:default` |
+    |---|---|
+    | `opencode-go/muse-ember-1.1` | `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
+    | `opencode-go/deepseek-v4.1-flash` | `low`, `high`, `max` |
+    | `opencode-go/kimi-k3.1-pro` | `low`, `high`, `max` |
+
+    A search for Flash also returns `opencode-go/deepseek-v4.1-flash-fast`. The importer must keep only exact policy IDs.
+  - Confirmed by the user in the Go console on December 16: the plan is individual and not Teams, the key belongs to it, Use balance and automatic recharge are off, there is no spendable balance, and requests are blocked at the limit. Repeat this check if the plan, key, or workspace changes.
+  - Approved on December 16 for this repository: Ember, and DeepSeek Flash with global processing. Any other project needs its own entry in the Go instance's `projects`, which is also the approval to send its content to Go.
+  - Use OpenCode 2.5.1. Don't run 1.x beside it, because both use the same database. The 2.x adapter can drop an outdated variant silently, so import a fresh catalog before each Go live session.
+  - Before a later import, run `opencode models` and confirm that Ember is listed. Then repeat the catalog call and the search for Ember from one T3 thread. This uses only the parent's quota.
+  - Verify: Both parts passed on December 16. Task 2.1 copies the catalog result to `docs/model-routing/t3-live-checks.md`.
+
+## Iteration 2: Go adapter, offline
+
+**Result:** Relay can route to Go, but no configuration enables it. With Go off, decisions match iteration 1.
+
+- [ ] **2.1 Teach the T3 adapter about OpenCode**
+  - Route: `implement_feature`, normal risk, write. Expected: Sol Medium
+  - Files: `src/adapters/t3/drivers.ts`, `src/adapters/t3/catalog.ts`, `src/adapters/t3/dispatch.ts`, `src/cli/catalog.ts`, `src/cli/check.ts`, `scripts/live-check.sh`, `test/fixtures/t3/capabilities-opencode.json`, `test/fixtures/t3/SOURCE.md`, `docs/model-routing/t3-live-checks.md`, matching tests
+  - Change: Add `opencode: { provider: "opencode-go", effort: "variant", optIn: true }`. Make `speed` optional in `Driver`: without it, import reports standard speed and dispatch sends no speed option. Create a minimal synthetic fixture with the shape recorded at gate 1, including a metered model from another OpenCode provider. Add the `opencode` client to `relay check` and `--opencode-version` to the import.
+  - Verify: Dispatch is exactly `{ variant: "high" }` with the full `opencode-go/…` ID. The importer keeps only model IDs named by the policy, so the metered model never reaches the catalog. A missing `high` variant gives `effort_unavailable`. Dispatch snapshots for OpenAI and Anthropic don't change.
+
+- [ ] **2.2 Make Go opt-in per project**
+  - Route: `implement_feature`, normal risk, write. Expected: Sol Medium
+  - Files: `src/cli/catalog-source.ts`, `src/cli/host-config.ts`, `src/core/billing.ts` (type only), `src/cli/route.ts`, `src/cli/report.ts`, `config/hosts.example.toml`, `test/cli/host-config.test.ts`, `test/cli/delegation.test.ts`, `docs/model-routing/t3-router.md`
+  - Change: Add an optional `projects` list of absolute paths to an instance in `hosts.toml`. Replace the `supportedCatalog` filter with one function that takes the catalog, hosts, checkout, and time. It removes an `optIn` provider unless its exact instance is bound, its attestation is current, and `projects` contains the checkout root. Call it wherever `route` and `report` load a catalog, so first offers, follow-ups, and replays are all covered. Leave `gateDelegation` unchanged as the second check.
+  - Verify: A table test turns off each condition in turn: no binding, another instance, another project, expired, invalidated, `api_key`, and unconfirmed billing. In every case the result is the next eligible incumbent, with no Go dispatch and no catalog refresh. Repeat the same cases for a follow-up and for a replayed Go offer, which must return `manual` without dispatch arguments. Incumbents with an expired attestation still return `manual`, as today.
+
+- [ ] **2.3 Add the first Go route to the policy**
+  - Route: `mechanical_changes`, normal risk, write. Expected: Terra Medium
+  - Files: `config/policy.toml`, `docs/model-routing/policy.md`, `AGENTS.md`, `test/policy-parity.test.ts`, `test/core/route.test.ts`, `package.json`, `package-lock.json`
+  - Change: Add provider `opencode-go` and role `ember` (`opencode-go/muse-ember-1.1`, at most `high`). Set row 12 to Ember High, with fallbacks Terra Medium then Sonnet Medium, and keep the Sol High escalation. Write the fallback cell as `Terra M or Sonnet M`, which the parity parser already accepts. Change the expected model count from seven to eight. Set a new policy version and package version 0.2.0.
+  - Verify: Parity passes for 36 rows and eight models. With Go absent, all 36 selected routes equal the previous policy's. With Go present, only row 12 changes. An unavailable Ember leads to Terra once, and a failed check leads to Sol High.
+
+**Finish:** Delegate an `in_depth_review` (read, high risk, `independentFrom: "openai"`, expected Opus Medium) of the branch. Ask for any path that can launch Go without all three conditions, reach a metered model, or change a two-provider route. Resolve confirmed findings before gate 2.
+
+**Rollback:** Revert the branch. Nothing is enabled.
+
+## Gate 2: Install and enable (user)
+
+- [ ] **2.4 Install 0.2.0 and turn Go on for one project**
+  - Finish open work first: `relay_status` must show no slots. An open decision can't be retried after the policy version changes.
+  - Show exact diffs and back up each user-level file. Follow [the setup guide](../model-routing/t3-setup.md#install-a-reviewed-build) to install into a new `0.2.0` directory.
+  - Change in this order: point **both** the Codex and Claude MCP entries to 0.2.0 and restart the clients, then install the policy and the shorter instruction, then edit `hosts.toml`. Version 0.1.0 rejects a `hosts.toml` with a `projects` key and would stop working, so that edit comes last.
+  - First run with no Go instance in `hosts.toml` and confirm that row 12 still recommends Terra. Then add the Go instance, its attestation, and one project, and import the catalog.
+  - Verify: `relay_check` passes from both clients, shows 0.2.0's policy version, and reports the Go attestation as current.
+
+**Rollback:** To stop Go at once, remove the project from the Go instance's `projects`. New decisions ignore Go immediately. To go back to 0.1.0, let children finish, remove the Go instance from `hosts.toml`, restore the policy and instruction, then repoint both MCP entries. The database needs no migration in either direction.
+
+## Iteration 3: Live check and first route
+
+**Result:** evidence that Go runs the requested model inside the subscription, and a decision about using it.
+
+- [ ] **3.1 Run three Go children — user approval before the first launch**
+  - Files: `docs/model-routing/t3-live-checks.md`
+  - Run `explore_codebase` (read, normal risk) three times on this repository: twice from Claude and once from Codex. Before and after each child, the user notes the balance and the three Go usage windows from the console.
+  - Check that `observedModel` is `confirmed`, the checkout is unchanged, and one report closes the decision and frees the slot.
+  - Check in OpenCode or T3 which variant the child used. If it can't be seen, record effort as requested but unconfirmed, as for the other providers.
+  - Check that title, summary, and other helper requests also stay on Go. They may use a different model from the one Relay selected.
+  - Note every approval pause. T3 documents that OpenCode's `auto` behaves like `supervised`, so children may wait for the user. If read-only work can't finish without constant approvals, Go isn't useful here yet. Don't widen permissions to get past it.
+  - Verify: The balance didn't change and no non-Go usage appeared. **Any balance change or other model is an immediate stop:** set `invalidated = true`, remove the project, and report it.
+
+- [ ] **3.2 Use row 12 for real work**
+  - Files: `docs/model-routing/t3-pilot.md`
+  - Change: Use Ember for the next ten real exploration tasks. For the first three, also run Terra Medium on the same question and commit. The parent checks cited files, lines, and missing callers against graft.
+  - Verify: Record the scorecard columns plus Go and Plus usage where it can be read. Mark unknown values as unknown.
+
+## Gate 3: Expand, keep, or stop (user)
+
+Keep a Go route if at least nine of ten tasks pass their check, nothing critical was missed, no billing, privacy, or write incident occurred, and the parent's extra work didn't cancel the benefit. Otherwise restore the previous row. Ten tasks can reveal a bad route but can't prove equal quality, so the result is provisional and worth rechecking after a model or client change.
+
+## Iteration 4: Later waves
+
+Each wave is one policy change, one install, and the same ten-task check. Reuse tasks 2.3, 2.4, and 3.2 as the template.
+
+| Wave | Rows | Route | Extra conditions |
+|---|---|---|---|
+| B | 15 Simple unit tests, 16 Localized fixes | Flash High (`opencode-go/deepseek-v4.1-flash`), then the current primary and fallback. Escalation stays Sol Medium | Global processing is approved for this repository only. The test must fail before the change and pass after. Finish all ten tasks in one disposable repository first. After a failed or stopped writer, the parent inspects the diff before any next attempt |
+| C | 22 Routine review | Kimi High (`opencode-go/kimi-k3.1-pro`), then Sol Medium, Sonnet Medium. Escalation stays Astra Medium | Run beside the current reviewer for ten reviews before making it primary. Compare confirmed and missed findings. One review costs about 1% of the monthly Go allowance |
+
+Wave B decides whether Go is worth paying for. The [impact estimate](../model-routing/opencode-go/pilot.md#what-would-make-plus-sustainable) puts the Plus reduction needed at about 40%, which its balanced scenario reaches only at the upper edge.
+
+## Deferred
+
+| Item | Revisit when |
+|---|---|
+| Quota import, window labels, and predictive balancing | A supported reader exists, and manual disables have proved too coarse |
+| Go for the other 32 rows | A wave succeeds on a neighboring category. Rows 1 and 2 already use cheap models, and small tasks stay in the parent |
+| Third-place Go fallbacks | Both incumbents are exhausted often enough to matter |
+| The 12 "manual advisory" Go cells | Not planned. They need a new route type and serve high-risk rows |
+| Removing progress reports, epochs, or fingerprints | The scorecard shows they never fire, or T3 offers an equivalent guarantee |
+| Moving the row 22 to row 23 upgrade into policy data | The policy schema changes for another reason. An older policy file could silently lose the upgrade |
+| Decision models (`jev-1.14`, `gemini-decision-1`, `gpt-6-luna-decision`) | The scorecard shows that parents often choose the wrong category or risk. See [below](#decision-models) |
+| MCP tool for catalog import | Weekly refreshes still interrupt work |
+| Family and execution-domain independence, opaque effort levels, multiple accounts, other harnesses | A real route or client needs one |
+
+### Decision models
+
+Go's [decision models](https://opencode.ai/docs/console/go/) answer typed questions about a supplied text: yes or no, one of several choices, or a score. They return values and probabilities, not text. They use their own endpoint, so T3 can't launch them with `delegate_task`, and they can't fill any of the 36 rows.
+
+They cost $0.042 to $0.10 per million input tokens, with free output. Go gives no discount on them and caps them at the plan price per month. For example, 1,000 classifications of 2,000 tokens each cost about $0.08 with Jev. Their latency isn't documented.
+
+| Possible use | Assessment |
+|---|---|
+| Choose the category and risk for `relay_route` | The closest fit, but the parent already does this with the task in its context. Inside Relay it would add a network call, a key, and access to task text, and routes would depend on a model's answer |
+| Sort many logs, issues, or records, or check short reports against fixed criteria | Promising for bulk work. It belongs in a separate script or tool that the parent calls, not in Relay |
+| Decide whether code is correct or a review is complete | Not suitable. Tests and a reviewer remain the check |
+
+If misclassification proves to be a real problem, first compare one decision model with the parent's choices on the scorecard tasks, outside Relay. Sending task text to a new vendor such as TypeSafe AI (Jev) needs separate approval.
+
+## Risks
+
+| Risk | Response |
+|---|---|
+| Go spends money after its limit | Use balance off, no spendable balance, manual attestation, usage comparison in 3.1, and an immediate stop. The attestation can't detect a later settings change |
+| OpenCode children stall on approvals | Measured in 3.1 before any wider use |
+| Benchmarks don't transfer. Most Go scores were measured at maximum effort in other harnesses | Four routes only, each with its own check and one-line rollback |
+| The Flash ID is an alias that can move to a new model | Record the resolved version when wave B starts. Recheck when the catalog or price changes |
+| A seven-day catalog is out of date | T3 rejects missing models. An OpenCode variant could be dropped silently, so reimport before each Go live session |
+| A single final report weakens recovery after a lost launch response | Writes still report `started`. Repeated offers keep the same `clientRequestId`, which T3 deduplicates within a session |
+| Building this plan uses scarce Plus quota, since implementation routes go to OpenAI | Limit of 12 children. With `relay provider disable openai --until <time>`, Relay uses the Anthropic fallbacks |
+| A Codex child's sandbox blocks part of `npm run check` | The parent always reruns the full check before reporting |
+
+## Open questions
+
+None block the start. Gate 2 still needs approval for each user-level change, and task 3.1 needs approval before the first Go launch.
+
+**Answered on December 16**
+
+- Go is connected, and its console shows included-only use. Ember and DeepSeek Flash may process this repository.
+- When Go is off, exhausted, or no longer attested, Relay uses the incumbents. Confirmed limit exhaustion already leads to the fallback for every provider. An expired OpenAI or Anthropic attestation still returns `manual`, because it raises a billing question, not a capacity one.
+- The catalog lifetime was left to the plan, which uses seven days for the reasons in [Decisions](#decisions).
+
+## Log
+
+<!-- Add dated notes about deviations, decisions, delegated work, and blockers. Don't include task text or account data. -->
+
+- 2026-12-16. Planning only. The baseline check and routing probes ran in a temporary copy of `66adaa8`. No configuration, installed build, or Relay state was changed, and no model evaluation was run.
+- 2026-12-16. The user answered the open questions. `opencode models --refresh` updated OpenCode's local model cache. No Go model was called.
+- 2026-12-16. With the user's approval, OpenCode was upgraded from 1.18.29 to 2.5.1 through npm. The previous data, configuration, and state are in `~/opencode-1x-backup`, which contains credentials. To go back, remove `@opencode/cli`, restore those folders, and install `opencode-ai@1.18.29`. No Go model was called.
+- 2026-12-16. The catalog part of gate 1 passed. One Claude Haiku Low thread in T3 called `orchestrator_capabilities` four times and launched no children. The values are the agent's copy of the tool results. No Go model was called.
+- 2026-12-16. The user confirmed the Go billing points in the console, so gate 1 is closed. This is the user's statement. Task 3.1 still compares the balance before and after the first Go children. `hosts.toml` wasn't changed.
+- 2026-12-16. The user approved the plan. This checkout was added to `allowed_projects`, with the previous file kept as `hosts.toml.bak-2026-12-16`. The plan and research were committed to `refactor/relay-scope`.

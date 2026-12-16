@@ -8,6 +8,8 @@ Research and proposed design • December 15, 2026 • for one user across all p
 
 [Codex and App Server verification](codex.md) · [Claude Code and subscription access](claude.md) · [T3 Code with source references](t3.md) · [36 categories and benchmarks](policy.md) · [Plan and evaluation criteria](mvp.md) · [T3 Code router design](t3-router.md)
 
+[Proposed responsibility boundaries](scope-review.md) · [Joint routing and Go migration plan](../plans/2026-12-16-routing-and-go.md)
+
 ## What it would look like
 
 * The current agent handles a regular question or short commit message. If the route can be selected before a separate task starts, Luna Low is suitable for a commit message. After the first request, sending the diff again may cost more than it saves.

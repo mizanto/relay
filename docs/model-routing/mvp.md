@@ -24,21 +24,9 @@ Acceptance requires tests for the primary route, unavailability and quality fail
 
 The first usable release ends here. A live session can use a fallback through permitted delegation when the tool is available. If the coordinator stops, hand off manually from a checkpoint. To switch from a standalone client, add a user-level connection to T3 only after verifying permissions, working folder mapping and subscription billing. Require an explicit project when creating a thread, even if a recent project is open.
 
-## Expansion after the pilot
+## Scope after the pilot
 
-**4. Add a supervisor for runs it controls.** Start with T3 CLI and wrap only the runs the supervisor initiates. Record the stage and ID before handing over control. Monitor completion independently of the model, reconcile the state and select the fallback exactly once. Restore the registry of unfinished tasks after a restart. Start with fault simulations using recorded, anonymized events. The test can run within the subscription quota.
-
-| Scenario | Expected result |
-|---|---|
-| Little quota remains, reset is far away and an equivalent is available | Route the next task elsewhere if the gap is large enough and let the current task finish |
-| Unqualified 429, timeout or lost connection | Check the state and error type before attributing the failure to the weekly limit |
-| Coordinator runs out of quota after a partial write | Confirm the writer stopped, account for changed and new files and hand off the remaining work once |
-| Writer is still active or the client is waiting to continue automatically | Hold the second run until a single writer can be guaranteed |
-| Permission request, manual cancellation or access denial | Save state and respect the decision without forwarding the task to bypass it |
-| Quality check fails while the provider remains available | Escalate only the affected stage, preserve the evidence and keep the provider marked as available |
-| Both providers are out of quota or the outcome of publishing is uncertain | Stop, save a checkpoint and avoid repeating the external action |
-
-Acceptance requires exactly one expected outcome per reproducible scenario, zero duplicated side effects and zero lost user edits. If the original process has yet to confirm it stopped, reconcile the state manually. The supervisor covers runs launched under its control.
+Managed launches, a supervisor, checkpoint storage and quota-headroom scoring are out of scope. If the coordinator stops, use a manual handoff and confirm that any writer has stopped before continuing.
 
 ## Measuring impact
 
@@ -54,8 +42,8 @@ Start with 12 anonymized, completed tasks, two from each group covering search a
 | Escalation | Share of tasks escalated and share recovered by escalation. Count quota-driven switches separately |
 | Intervention | Share of tasks needing a manual route correction, repeated context entry or recovery. Count mandatory safety confirmations separately |
 
-Store only the case ID, category, versions, route and reason, timing, numeric quota signals and check results locally. Exclude full prompts, file contents, authorization tokens and responses from logs. Store checkpoints separately and delete them after completion according to the chosen retention period.
+Store only the case ID, category, versions, route and reason, timing, numeric quota signals and check results locally. Exclude full prompts, file contents, authorization tokens and responses from logs.
 
-**Decision to expand.** The first set must produce zero new critical omissions, permission violations, unrequested charges or write conflicts. Enable automatic early switching for a pair only after finding comparable quality in the specific category and a measurable improvement in time or preservation of scarce quota, with no increase in manual corrections. Two examples per category provide an initial signal. Keep equivalence unconfirmed until it is reproduced on a larger sample. After a model or client update, rerun the contract tests and the relevant task group.
+**Decision to expand.** The first set must produce zero new critical omissions, permission violations, unrequested charges or write conflicts. Assess comparable quality and preservation of scarce quota for each model pair without introducing quota-headroom scoring. Two examples per category provide an initial signal. Keep equivalence unconfirmed until it is reproduced on a larger sample. After a model or client update, rerun the contract tests and the relevant task group.
 
 **Rollback.** Disable the integration at user level, wait for active writers to finish and restore only the settings changed during installation. Leave projects and skills in place. Defer centralized statistics, adaptive budgeting and automatic policy tuning until separate measurements have been collected.

@@ -1,5 +1,7 @@
 # Where Relay should stop
 
+**Superseded by:** [Relay simplification and OpenCode Go plan](../plans/2026-12-16-relay-simplification-and-opencode-go.md).
+
 Architecture review · 16 December 2026 · Proposed, no runtime changes
 
 [Joint migration plan](../plans/2026-12-16-routing-and-go.md) · [Go research](opencode-go/README.md) · [Existing architecture](README.md) · [T3 design](t3-router.md)

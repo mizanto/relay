@@ -16,6 +16,10 @@ Example: `docs(routing): document the T3 handoff`
 
 Relay is a user-level model router for coding agents. Use T3 Code for the first integration and keep the routing policy independent of any client. Read [the architecture](docs/model-routing/README.md) and [the MVP plan](docs/model-routing/mvp.md) before changing architecture or scope.
 
+Relay recommends an eligible model and reasoning configuration for a caller-defined task. Keep policy, capability checks, availability, billing eligibility and bounded alternative selection independent of the harness. Adapters translate evidence and parameters. The parent owns delegation, prompts, planning, verification and recovery. Preserve required host safeguards until equivalent protection is demonstrated. New providers must work without a new executor, task store or supervisor. If safety cannot be established, withhold automatic dispatch.
+
+Managed launches, a supervisor, checkpoint storage and quota-headroom scoring are out of scope.
+
 ## Code navigation
 
 Use graft to find code before searching or reading whole files. Load its MCP tools once per session when they are available. Otherwise, use the `graft` CLI.

@@ -1,5 +1,7 @@
 # Combine the routing boundary review with OpenCode Go
 
+**Superseded by:** [Relay simplification and OpenCode Go plan](2026-12-16-relay-simplification-and-opencode-go.md).
+
 Decision proposal · 16 December 2026 · [Audit and evidence](../model-routing/scope-review.md) · [Go pilot](../model-routing/opencode-go/pilot.md) · [36 candidate routes](../model-routing/opencode-go/routes.md)
 
 **One sequence of small changes, two independent release decisions.** Approve a reusable selection path separately from enabling Go. The incumbent pilot can continue on a pinned build without waiting for Go credentials. Go catalog fixtures and provider billing research can proceed alongside the selection work. Keep one writer for shared interfaces. Defer retirement of safety state until there is evidence that it is redundant.

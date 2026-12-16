@@ -4,7 +4,7 @@ Draft for review • December 15, 2026 • [Architecture](README.md) · [Routing
 
 **Proposal.** Build Relay as a local command, `relay`, around a pure routing function. An agent running in a T3 thread describes the task by category and risk. Relay returns either "do it yourself" or ready-to-use arguments for T3's `delegate_task`. The agent dispatches the task, reports the outcome, and verifies the result. Relay has no background service, makes no network calls, and never sees the task text.
 
-**What this guarantees.** The same inputs always produce the same route, and every route Relay issues respects the policy limits. Whether the agent asks Relay, and whether it uses the answer, depends on the agent following its instructions. Enforced routing requires launches that Relay starts itself, which is a [later phase](#later-phase-managed-launches).
+**What this guarantees.** The same inputs always produce the same route, and every route Relay issues respects the policy limits. Whether the agent asks Relay, and whether it uses the answer, depends on the agent following its instructions. Relay does not manage launches or enforce routing outside its own offers.
 
 ## Scope
 
@@ -182,7 +182,7 @@ The core applies these steps in order and records a reason for every exclusion.
 
 If no candidate remains, return `stop`. When an independent opinion was requested, report that an independent route is unavailable so the parent can offer a local check.
 
-Hard limits are validated when the policy loads and again for the final route. Fable, Astra above Medium, paid APIs, and nonstandard speed can't be enabled by a table row. Early redistribution by quota headroom stays off until a pair of models has been verified for that category.
+Hard limits are validated when the policy loads and again for the final route. Fable, Astra above Medium, paid APIs, and nonstandard speed can't be enabled by a table row. Quota-headroom scoring is out of scope.
 
 For a follow-up attempt, the core consumes normalized outcomes. A passing check closes the decision. An active task, approval request, or wait timeout leaves it pending. Confirmed unavailability permits the ordered fallback after the primary. A failed quality check permits the first eligible escalation. Cancellation, permission denial, and an unknown outcome stop the chain. Relay allows one fallback and one escalation within the three-attempt cap, and skips models already tried at the same or higher effort. A row marked for human review stops there once its escalation is used or no eligible escalation remains. When the next candidate needs a missing, stale, or fuller catalog, Relay returns `refresh_catalog` with `catalog_missing`, `catalog_stale`, or `catalog_short_list`. Refresh the catalog and report the same outcome with the same started and rejected routes. A refresh consumes no attempt.
 
@@ -393,11 +393,7 @@ Delegation checks on the same versions (Codex 0.177.4) added these findings:
 
 The details and the comparison are in [T3 live checks](t3-live-checks.md).
 
-## Later phase: managed launches
-
-A future `relay run` command would start T3 threads through `t3 thread start` with an explicit provider, model, and options. Relay would then control the launch parameters and could supervise the run after the parent stops.
-
-The core, policy, slots, and decision format remain the same. The supervisor additionally needs durable ownership of each run, protection against T3's automatic resume, and reconciliation after a restart. `t3 thread start` has no idempotency flag in 0.1.16, so a lost response must be reconciled through the thread list. No reference to `executedModel` was found in the reviewed thread CLI code, so the observed model may need another source.
+Managed launches, a supervisor and checkpoint storage are out of scope. If the parent stops, use a manual handoff after confirming any writer has stopped.
 
 ## Alternatives
 
@@ -406,5 +402,4 @@ The core, policy, slots, and decision format remain the same. The supervisor add
 | Instructions with the policy table only | No deterministic limits, slots, or record of decisions |
 | Local MCP server | Adds schemas to conversations. Keep it as the solution for sandbox problems |
 | T3 Workflows | Experimental, and intended for repeatable processes instead of ordinary chat delegation |
-| Managed launches first | Gives stronger control, but moves work out of the normal chat and requires recovery logic immediately |
 | Custom frontend or T3 fork | Excluded from the MVP and expensive to maintain |

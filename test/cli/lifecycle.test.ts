@@ -83,6 +83,54 @@ test("reports are ordered, idempotent and keep slots across fallback and escalat
   assert.equal(f.sql("SELECT count(*) AS total FROM attempts WHERE kind = 'started'")?.total, 2);
 });
 
+for (const scenario of ["policy", "request", "profile"] as const) {
+  test(`quality failure rejects changed ${scenario} without consuming its sequence or slot`, (t) => {
+    const f = fixture(t);
+    assert.equal(f.report(1, 1, "started").action, "wait");
+    const policy = readFileSync(f.policy, "utf8");
+    const { category: _category, ...common } = f.request;
+    const request = scenario === "request" ? { ...f.request, risk: "high" }
+      : scenario === "profile" ? { ...common, profile: "unknown-profile", complexity: "normal" } : f.request;
+    if (scenario === "policy") writeFileSync(f.policy, policy.replace(/^version = ".*"/m, 'version = "changed"'));
+    const lifecycle = f.sql("SELECT data FROM lifecycles")?.data;
+    const slots = f.cli(["status"]).slots;
+    const reason = scenario === "policy" ? "report_policy_changed"
+      : scenario === "request" ? "report_context_mismatch" : "report_context_invalid";
+    assert.deepEqual(f.report(2, 1, "quality_failure", { request }), { action: "stop", reason });
+    assert.equal(f.sql("SELECT data FROM lifecycles")?.data, lifecycle);
+    assert.deepEqual(f.cli(["status"]).slots, slots);
+    assert.equal(f.sql("SELECT count(*) AS total FROM reports WHERE sequence = 2")?.total, 0);
+    if (scenario === "policy") writeFileSync(f.policy, policy);
+    const retry = f.report(2, 1, "quality_failure", { request: f.request });
+    assert.equal(retry.action, "delegate");
+    assert.equal(retry.route.source, "escalation");
+    assert.equal(f.cli(["status"]).slots.length, 1);
+  });
+}
+
+test("quality failure accepts an equivalent profile request and escalates", (t) => {
+  const f = fixture(t);
+  assert.equal(f.report(1, 1, "started").action, "wait");
+  const { category: _category, ...common } = f.request;
+  const result = f.report(2, 1, "quality_failure", {
+    request: { ...common, profile: "engineer", complexity: "normal" },
+  });
+  assert.equal(result.action, "delegate");
+  assert.equal(result.route.source, "escalation");
+});
+
+test("quality failure closes a changed shared read checkout without escalation", (t) => {
+  const f = fixture(t, "read");
+  assert.equal(f.report(1, 1, "started").action, "wait");
+  writeFileSync(join(f.project, "untracked"), "new content");
+  const result = f.report(2, 1, "quality_failure", { request: f.request });
+  assert.deepEqual(result, { action: "stop", reason: "checkout_changed" });
+  assert.equal(JSON.parse(f.sql("SELECT data FROM lifecycles")?.data as string).phase, "closed");
+  assert.equal(f.cli(["status"]).slots.length, 0);
+  assert.equal(f.sql("SELECT count(*) AS total FROM attempts")?.total, 1);
+  assert.equal(f.report(3, 1, "quality_failure", { request: f.request }).reason, "report_out_of_order");
+});
+
 test("confirmed failures disable providers, while refresh and rejections spend no attempt", (t) => {
   const f = fixture(t);
   const rejected = f.report(1, 1, "dispatch_rejected",

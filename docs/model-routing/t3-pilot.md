@@ -36,6 +36,9 @@ The first 2.3 check found nine fixture failures after Ember entered the shipped 
 | Task | Parent | Category | Expected route | Actual route | observedModel | Check passed | Escalations | Relay calls | Manual interventions | Elapsed |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 3.1, run 1 | DeepSeek V4.1 Flash High in OpenCode | explore_codebase | Ember High | Ember High (`opencode-go/muse-ember-1.1`) | unobserved | yes, with one omission | 0 | route, t3_result | Expired Go key replaced before the run | 22s |
+| 3.1, run 2 | GPT-6.2 Sol Medium in Codex | explore_codebase | Ember High | Ember High (`opencode-go/muse-ember-1.1`) | unobserved | no, incomplete trace | Sol High offered, not launched | route, t3_result, cancelled | User committed unrelated documents before launch | 26s |
+
+### Run 1
 
 T3 returned `executedModel: null` for the finished OpenCode child, so Relay could not check the model. The local OpenCode session database shows `opencode-go/muse-ember-1.1` with variant `high` on every assistant message of the child. The parent's session shows only `opencode-go/deepseek-v4.1-flash` with `high`. No other OpenCode session was created during the run. T3's own title and summary requests are not covered by this evidence.
 
@@ -46,3 +49,13 @@ Both sessions had full access, not the planned `auto` mode, so this run says not
 A check outside the parent thread confirmed Ember's path, line references, and the place of the fingerprint comparison. Ember described two transactions and missed a conditional third: when a report carries a `request` and the catalog comes from the state, the loader opens its own `withState` at `src/cli/report.ts:367` between them. The parent missed this too.
 
 The log values the run at $0.0181 of Go usage: $0.0035 for Ember and $0.0146 for the Flash parent. No request used a non-Go product. The balance was not read before and after, but the user had confirmed that balance use and auto-recharge are off and that there is no spendable balance. OpenCode stores a cost of 0 for both sessions, so use the console log for later runs.
+
+### Run 2
+
+The local OpenCode session shows Ember with variant `high` and only read and search tools. T3 again returned `executedModel: null`. The Go request log for this run has not been exported yet, so billing and helper requests are unchecked.
+
+Both the parent and the child had full access again, so approval pauses remain untested. The parent found uncommitted documents, stopped, and continued after the user committed them. Relay took its fingerprint from the new commit and found no change when the result was reported.
+
+The parent failed the answer because it omitted calls that the task had asked for. A check outside the parent thread found every main conclusion correct: the answer is `direct` with `unknown_category`, the decision is stored without a slot, and neither `independentFrom` nor high risk changes it. One placement was wrong: `caller_matches` is checked in `selectRoute`, not in `inspectCandidates`.
+
+Run 1 passed with a comparable omission, so the two checks used different standards. Agree on one before task 3.2. The task told the parent not to launch an escalation but didn't say how to decline it, so the slot stayed occupied until a `cancelled` report for attempt 2 closed the decision.

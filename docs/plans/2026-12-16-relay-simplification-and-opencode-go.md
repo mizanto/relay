@@ -1,6 +1,6 @@
 # Simplify Relay and add OpenCode Go
 
-- **Status:** Approved on 2026-12-16. Iterations 1 and 2 are complete on `main`. Relay 0.2.0 is installed and Go is on for this repository. The `relay_check` from Codex in 2.4 and all live Go runs are pending. Iteration 5 was added later and hasn't started
+- **Status:** Approved on 2026-12-16. Iterations 1 and 2 are complete on `main`. Relay 0.2.0 is installed and Go is on for this repository. Task 2.4 is complete. Two of the three live Go runs in 3.1 are done. Iteration 5 was added later and hasn't started
 - **Created:** 2026-12-16
 - **Baseline:** `main` at `66adaa8`. The installed Relay 0.1.0 is byte-identical to a build of this commit, and `npm run check` passes on it
 - **Branch:** `main`. The user chose to commit there directly from iteration 2 on. Iteration 1 was fast-forwarded from `refactor/relay-scope`. Pushing is a separate decision
@@ -185,7 +185,7 @@ Stop here if any answer is no. Iteration 1 stands alone, and no adapter is writt
 
 ## Gate 2: Install and enable (user)
 
-- [ ] **2.4 Install 0.2.0 and turn Go on for one project**
+- [x] **2.4 Install 0.2.0 and turn Go on for one project**
   - Finish open work first: `relay_status` must show no slots. An open decision can't be retried after the policy version changes.
   - Show exact diffs and back up each user-level file. Follow [the setup guide](../model-routing/t3-setup.md#install-a-reviewed-build) to install into a new `0.2.0` directory.
   - Point **both** the Codex and Claude MCP entries to 0.2.0 and restart both clients. Confirm that no Relay 0.1.0 process is still running before installing the new policy and the shorter instruction. Version 0.1.0 rejects the new policy because it does not recognize `primary_requires_provider`. Edit `hosts.toml` last because 0.1.0 also rejects the `projects` key.
@@ -337,3 +337,4 @@ None block the start. Gate 2 still needs approval for each user-level change, an
 - 2026-12-16. With the user's approval, the `delegate` rule in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` was replaced with the one in the setup guide, and nothing else in those files changed. `relay_check` passed through the installed 0.2.0 MCP server from a Claude session. The same check from Codex runs with the first Codex child in task 3.1 and then closes 2.4.
 - 2026-12-16. The user chose OpenCode for the parent of the first Go run in task 3.1: DeepSeek V4.1 Flash High, selected by hand. It replaces one of the two Claude parents, and the Codex run stays. The policy for session orchestration is unchanged. The Relay 0.2.0 MCP server was added to the user's OpenCode configuration with their approval, after a temporary OpenCode 2.5.1 server connected to it. Balance and usage readings for this run cover both the parent and the Ember child. The answer also gets a separate check outside the Flash thread.
 - 2026-12-16. Role-based routing was reviewed as an alternative to the 36 categories. The user chose to separate code exploration from outside research and asked to record the design. Roles become a proposed input that maps to existing rows. The review found that unknown categories return `direct`, which is now task 5.1. Only documentation changed, and no routed children were launched.
+- 2026-12-16. Two Go runs from 3.1 are done, with parents in OpenCode and Codex. `relay_check` passed from Codex with policy version 2026-12-16.1, which closes 2.4. Relay reported the model as `unobserved` both times, because T3 returns no executed model for OpenCode. The Go request log confirmed the first run. Its export for the second run, a run in `auto` mode, and the Claude parent are still open. See the [scorecard](../model-routing/t3-pilot.md#iteration-3-of-the-simplification-plan).

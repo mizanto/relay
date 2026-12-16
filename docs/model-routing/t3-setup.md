@@ -4,19 +4,18 @@ Relay's local stdio server lets agents in T3's restricted permission modes use t
 
 ## Install a reviewed build
 
-Use Node 24. Build and test Relay in its development checkout, then copy the build and lockfile into a versioned directory outside every agent-writable workspace. Install the locked runtime dependencies there. Run these commands from the Relay checkout in your own shell.
+With Node 24, run the installer from a clean Relay checkout at the reviewed commit.
 
 ```sh
-npm ci
-npm run check
-install_dir="$HOME/.local/share/relay/0.1.0"
-mkdir -p "$install_dir"
-cp -R dist "$install_dir/"
-cp package.json package-lock.json "$install_dir/"
-npm --prefix "$install_dir" ci --omit=dev --ignore-scripts
+scripts/install.sh --dry-run
+scripts/install.sh
 ```
 
-Keep the install directory, policy, and state outside the projects. The examples use the existing user policy and state locations. Check that `hosts.toml`, next to `policy.toml`, has current billing attestations and lists only approved project roots. Supply a trusted executable search path for the server's Git and client-version commands.
+The installer builds and tests an archive of HEAD in a temporary directory, then installs the locked runtime dependencies under `~/.local/share/relay/<version>`. Each version is installed once. It checks the existing `~/.config/model-routing/policy.toml` and the adjacent `hosts.toml` with the new build and temporary state. It shows any policy differences for manual review and leaves the user configuration and database untouched.
+
+The catalog refresh skill goes into `~/.claude/skills/relay-catalog-refresh` and `~/.agents/skills/relay-catalog-refresh`. When a copy differs, the installer prints the diff and backs up that copy next to the skill directory. Once checks and skill installation succeed, it atomically switches the `current` symlink. Dry runs perform the checks and display diffs using temporary files.
+
+Use absolute paths to override the install base with `RELAY_INSTALL_BASE`, the policy file with `RELAY_POLICY_FILE`, or either skill directory with `RELAY_CLAUDE_SKILL_DIR` and `RELAY_CODEX_SKILL_DIR`. Keep the install base, policy, and state outside agent-writable workspaces. Check that `hosts.toml` has current billing attestations and lists only approved project roots. Supply a trusted executable search path for the server's Git and client-version commands.
 
 ## Register the server
 
@@ -27,7 +26,7 @@ Add the entry to the user-level Codex `config.toml`.
 ```toml
 [mcp_servers.relay]
 command = "/absolute/path/to/node"
-args = ["/absolute/path/to/relay/dist/mcp/main.js", "--policy", "/absolute/path/to/policy.toml", "--state-dir", "/absolute/path/to/model-routing"]
+args = ["/absolute/path/to/relay/current/dist/mcp/main.js", "--policy", "/absolute/path/to/policy.toml", "--state-dir", "/absolute/path/to/model-routing"]
 
 [mcp_servers.relay.env]
 PATH = "/absolute/path/to/trusted/bin:/usr/bin:/bin"
@@ -41,7 +40,7 @@ Add `relay` under the top-level `mcpServers` in Claude Code's user-level `~/.cla
     "relay": {
       "type": "stdio",
       "command": "/absolute/path/to/node",
-      "args": ["/absolute/path/to/relay/dist/mcp/main.js", "--policy", "/absolute/path/to/policy.toml", "--state-dir", "/absolute/path/to/model-routing"],
+      "args": ["/absolute/path/to/relay/current/dist/mcp/main.js", "--policy", "/absolute/path/to/policy.toml", "--state-dir", "/absolute/path/to/model-routing"],
       "env": { "PATH": "/absolute/path/to/trusted/bin:/usr/bin:/bin" }
     }
   }
@@ -85,8 +84,8 @@ Open new test threads in T3. Check that both Codex permission modes (`auto-accep
 
 ## Update and roll back
 
-Install updates to a separate versioned directory and point both settings entries at the new build. Restart the clients to reconnect. To roll back a test installation, restore the original settings files from their backups after stopping the clients. If other settings changed during the pilot, remove only the Relay entries or change them back to the previous install path.
+Register each client with the absolute path through `current` so it uses the selected build on restart. For clients registered against a fixed version, update the path once as described above. Run the installer for a reviewed update, then restart all clients. Use `scripts/install.sh --rollback <version>` to switch to an installed build after verifying it can read the current configuration. Rollback switches the build and leaves the installed skills in place.
 
-To move from Relay 0.3.0 to 0.4.0, first close open decisions. Install the policy without `[profiles.*]`; Relay 0.3.0 reads it too. Update the instructions to the category-only rule. Then point all clients at Relay 0.4.0 and restart them. Relay 0.4.0 rejects a policy with `[profiles.*]`. Rolling back to 0.3.0 needs no policy change.
+Close open decisions before changing the policy. To move from Relay 0.3.0 to 0.4.0, update the policy to remove `[profiles.*]` before switching builds. Update the instructions to the category-only rule and restart all clients after the switch. Relay 0.3.0 also reads the policy without `[profiles.*]`.
 
 To update the instruction, review and replace the same section in both files, then use fresh threads to verify it. To roll back the instruction, restore the original files from their backups if they have no intervening edits. Otherwise, remove the appended section and its leading blank line while preserving the other edits.

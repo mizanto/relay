@@ -414,7 +414,8 @@ test("the database and CLI streams omit task text, credentials, and project path
   const decision = f.cli(["route", "--policy", f.policy, "--catalog", f.catalog], options);
   // The seeded shared writer holds the checkout, so a second writer is refused.
   assert.deepEqual([decision.action, decision.reasons], ["stop", ["checkout_in_use"]]);
-  const refused = f.report(1, 1, "started", { ...markers, account: credential });
+  const refusedRun = run(["report", f.id], { sequence: 1, attempt: 1, kind: "started", ...markers, account: credential });
+  const refused = JSON.parse(refusedRun.stdout);
   assert.equal(refused.reason, "report_invalid");
   f.report(1, 1, "started");
   f.report(2, 1, "passed");

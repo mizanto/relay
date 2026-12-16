@@ -119,6 +119,9 @@ test("a reader held as unknown from an offer cannot pass after the checkout chan
   assert.equal(decision.action, "delegate");
   assert.equal(decision.dispatch.isolation, "shared");
   assert.equal(f.report(decision.decisionId, 1, 1, "unknown").action, "stop");
+  // The offer is held, and no attempt has started yet.
+  assert.equal(f.sql("SELECT count(*) AS total FROM attempts WHERE kind = 'started'").total, 0);
+  assert.equal(f.slots(), 1);
   writeFileSync(join(f.repo, "file.txt"), "changed\n");
   assert.deepEqual(f.report(decision.decisionId, 2, 1, "passed"), { action: "stop", reason: "checkout_changed" });
   assert.equal(f.sql("SELECT count(*) AS total FROM attempts WHERE kind = 'started'").total, 1);

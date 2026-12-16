@@ -30,3 +30,17 @@ The fixes review is the first row where Relay received the model: `task_status` 
 Elapsed times are child runtimes from T3. The parent used `task_status` to obtain each executed model. Relay 0.1.0 accepted `started` at sequence 1 and `t3_result` at sequence 2. The escalation reused the 2.3 decision at sequences 3 and 4. Relay confirmed all five models and reported zero occupied slots after the review.
 
 The first 2.3 check found nine fixture failures after Ember entered the shipped policy. The Sol escalation updated both fixtures and the full check passed. The review found no opt-in bypass. It found a missing Sonnet retry with Go off and a path for misconfigured paid model IDs. It also flagged project path aliases. The parent reproduced and fixed all three, then verified the fixes offline. This iteration used five children, bringing the total to 11 of 12.
+
+## Iteration 3 of the simplification plan
+
+| Task | Parent | Category | Expected route | Actual route | observedModel | Check passed | Escalations | Relay calls | Manual interventions | Elapsed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 3.1, run 1 | DeepSeek V4.1 Flash High in OpenCode | explore_codebase | Ember High | Ember High (`opencode-go/muse-ember-1.1`) | unobserved | yes, with one omission | 0 | route, t3_result | Expired Go key replaced before the run | 22s |
+
+T3 returned `executedModel: null` for the finished OpenCode child, so Relay could not check the model. The local OpenCode session database shows `opencode-go/muse-ember-1.1` with variant `high` on every assistant message of the child. The parent's session shows only `opencode-go/deepseek-v4.1-flash` with `high`. No other OpenCode session was created during the run. T3's own title and summary requests are not covered by this evidence.
+
+Both sessions had full access, not the planned `auto` mode, so this run says nothing about approval pauses. The child used only read and search tools, and the checkout was unchanged.
+
+A check outside the parent thread confirmed Ember's path, line references, and the place of the fingerprint comparison. Ember described two transactions and missed a conditional third: when a report carries a `request` and the catalog comes from the state, the loader opens its own `withState` at `src/cli/report.ts:367` between them. The parent missed this too.
+
+The balance and usage windows before and after the run have not been recorded yet, so the billing check is open. OpenCode stores a cost of 0 for both sessions, which is not billing evidence.

@@ -64,8 +64,9 @@ Run 1 passed with a comparable omission, so the two checks used different standa
 
 | Task | Category | Expected route | Actual route | observedModel | Check passed | Escalations | Relay calls | Manual interventions | Elapsed |
 |---|---|---|---|---|---|---|---|---|---|
-| 5.1 | localized_fix | Sol Low | Sol Low (`gpt-6.2-sol`) | confirmed | yes | 0 | route, started, t3_result | 0 | not recorded |
-| 5.3 | implement_feature | Sol Medium | Sol Medium (`gpt-6.2-sol`) | confirmed | yes | 0 | route, started, t3_result | 0 | not recorded |
-| 5.3 review | routine_review, high risk (independent of OpenAI) | Opus Medium | Opus Medium (`claude-opus-5-5`) | confirmed | yes | 0 | route, t3_result | 0 | not recorded |
+| 5.1 | localized_fix | Sol Low | Sol Low (`gpt-6.2-sol`) | confirmed | yes | 0 | route, started, t3_result | 0 | 2.7 min |
+| 5.1 review | routine_review (independent of OpenAI) | Sonnet Medium | Sonnet Medium (`claude-sonnet-5-5`) | confirmed | yes | 0 | route, t3_result | 0 | 3.6 min |
+| 5.3 | implement_feature | Sol Medium | Sol Medium (`gpt-6.2-sol`) | confirmed | yes | 0 | route, started, t3_result | 0 | 7.5 min |
+| 5.3 review | routine_review, high risk (independent of OpenAI) | Opus Medium | Opus Medium (`claude-opus-5-5`) | confirmed | yes | 0 | route, t3_result | 0 | 3.0 min |
 
-Task 5.1 was delegated through the Relay MCP route from OpenCode. Relay confirmed the executed model and reported no occupied slots after the result report. Task 5.3 ran on branch `feat/task-roles` before the 5.2 comparison by the user's deliberate exception; roles stay experimental until that comparison is recorded. The 5.3 review found no defects.
+Elapsed times are child task runtimes from T3. Task 5.1 was delegated through the Relay MCP route from OpenCode. Relay confirmed the executed model and reported no occupied slots after the result report. The 5.1 review found no defects. Task 5.3 ran on branch `feat/task-roles` before the 5.2 comparison by the user's deliberate exception; roles stay experimental until that comparison is recorded. The 5.3 review found no defects.

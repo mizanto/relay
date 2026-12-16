@@ -153,3 +153,13 @@ Run on 2026-12-15 with T3 0.1.16, Codex 0.177.4, and Claude Code 2.1.332, in a d
 On December 15, 2026, the installed stdio server passed the same test in T3 0.1.16 with Codex 0.177.4 in `auto-accept-edits` and `auto`, and Claude Code 2.1.332 in `auto`. Each parent completed `relay_check`, received `delegate` from `relay_route`, saw its offered slot in `relay_status`, and confirmed the slot was released after `relay_report` returned `stop` with `cancelled`. Codex in `auto-accept-edits` surfaced one-time MCP tool approval prompts. The three turns used the disposable allowlisted project and launched no children.
 
 The offline stdio test confirmed that two server processes sharing one SQLite directory cannot both reserve a writer slot for the same checkout. Reversing the approved registration edits reproduced the original Codex and Claude configuration bytes. Private backups were retained. See [installation and rollback](t3-setup.md).
+
+## Live profile schema check (iteration 5, task 5.3)
+
+On 2026-12-16, the uninstalled Relay 0.3.0 build from `feat/task-roles` was tested with policy version 2026-12-16.2 in a temporary empty Git project, temporary policy, hosts file, and state directory. Each client connected to that temporary server for one run instead of its installed Relay. `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` were removed from the client environment. The request used `profile: "reviewer"`, `complexity: "normal"`, `size: "normal"`, `risk: "normal"`, `access: "read"`, `needs: []`, `depth: 0`, and the temporary project.
+
+| Client | Version | Model and effort | Result | Evidence |
+|---|---|---|---|---|
+| Claude Code | 2.1.332 | `claude-haiku-5-5`, low | Accepted the schema and called `relay_route`. Returned `profile: "reviewer"`, `category: "routine_review"`, and `refresh_catalog` with `catalog_missing`. | The temporary SQLite `decisions` table stored the returned `decisionId` with category `routine_review` |
+| Codex | 0.177.4 | `gpt-6-luna`, low | Not checked. The model selected `relay_route`, but `codex exec` rejected the MCP tool call with `interactive approval is unavailable in exec mode`. The single retry with `approval_policy="never"` returned `MCP tool call requires approval, but approval policy is never`. No schema rejection was observed. | No Codex decision was stored in the temporary database |
+| OpenCode | 2.5.1 | `opencode-go/deepseek-v4.1-flash` | Accepted the schema and called `relay_route`. Returned `profile: "reviewer"`, `category: "routine_review"`, and `refresh_catalog` with `catalog_missing`. | The temporary SQLite `decisions` table stored the returned `decisionId` with category `routine_review` |

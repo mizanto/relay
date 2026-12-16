@@ -14,7 +14,7 @@ import { fingerprintCheckout } from "./git-fingerprint.ts";
 import { readHostConfig } from "./host-config.ts";
 import { readPolicy } from "./policy-file.ts";
 import { gateDelegation } from "./delegation.ts";
-import { defaultHost, explicitCatalog, storedCatalog } from "./catalog-source.ts";
+import { defaultHost, explicitCatalog, routingCatalog, storedCatalog } from "./catalog-source.ts";
 import { defaultStateDirectory, requestHash, withState, type Lifecycle, type State } from "./state.ts";
 import { commandFailure, decisionId, failureResult, printResult, stateDirectoryOption } from "./status.ts";
 
@@ -216,7 +216,7 @@ function replay(state: State, id: string, stored: Result, report: Report, loadCo
     const checkout = resolveCheckout(report.request.project);
     if (checkout.id !== slot.checkoutId) return hold("report_context_mismatch");
     const now = Date.now();
-    const context = { ...loadContext(report.request, checkout, state), now };
+    const context = { ...loadContext(report.request, checkout, now, state), now };
     if (context.policy.version !== lifecycle.policyVersion) return hold("report_policy_changed");
     const inputs = { ...context, availability: { disabledUntil: state.disabledUntil(now) } };
     const { routes, excluded, refresh: refreshReason } = inspectCandidates(inputs, [stored.route]);
@@ -242,7 +242,7 @@ type ReportSnapshot = {
   observed?: Lifecycle["observedModel"];
 };
 
-type Loader = (request: Context["request"], checkout: Checkout, state?: State) => Omit<Context, "now">;
+type Loader = (request: Context["request"], checkout: Checkout, now: number, state?: State) => Omit<Context, "now">;
 type Extra = { executed?: string | null; reason?: string };
 
 function reportSnapshot(state: State, id: string, report: Report, digest: string, extra: Extra,
@@ -281,7 +281,7 @@ function processReport(directory: string, id: string, report: Report, loadContex
       if (checkout.id !== snapshot.slot.checkoutId || requestHash(report.request, checkout.id) !== snapshot.lifecycle.requestHash) {
         return stop("report_context_mismatch");
       }
-      context = loadContext(report.request, checkout);
+      context = loadContext(report.request, checkout, Date.now());
       if (context.policy.version !== snapshot.lifecycle.policyVersion) return stop("report_policy_changed");
     } catch {
       return stop("report_context_invalid");
@@ -306,7 +306,7 @@ function processReport(directory: string, id: string, report: Report, loadContex
       try {
         const checkout = resolveCheckout(report.request.project);
         if (checkout.id !== slot.checkoutId) return stop("report_context_mismatch");
-        context = loadContext(report.request, checkout, state);
+        context = loadContext(report.request, checkout, now, state);
         if (context.policy.version !== lifecycle.policyVersion) return stop("report_policy_changed");
       } catch {
         return stop("report_context_invalid");
@@ -359,14 +359,15 @@ export function reportResult(id: string, input: unknown, options: ReportOptions)
     if (allowsProject && "request" in report.data && !allowsProject(report.data.request.project)) {
       return stop("project_not_allowed");
     }
-    return processReport(directory, id, report.data, (request, checkout, held) => {
+    return processReport(directory, id, report.data, (request, checkout, now, held) => {
       if (!policyPath) throw new Error("Missing routing context");
       if (allowsProject && !allowsProject(checkout.path)) throw new Error("Project is not allowed");
       const scope = { host, projectId: checkout.id };
       const source = catalogPath ? explicitCatalog(catalogPath)
         : held ? storedCatalog(held, scope) : withState(directory, (state) => storedCatalog(state, scope));
-      return { request, policy: readPolicy(policyPath), catalog: source.catalog, checkout,
-        hosts: readHostConfig(join(dirname(policyPath), "hosts.toml")) };
+      const hosts = readHostConfig(join(dirname(policyPath), "hosts.toml"));
+      const catalog = source.catalog && routingCatalog(source.catalog, hosts, checkout, now);
+      return { request, policy: readPolicy(policyPath), catalog, checkout, hosts };
     }, extra, allowsProjectId);
   } catch (error) {
     return failureResult(error, "invalid_arguments");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -14,6 +14,7 @@ import { requestSchema } from "../../src/core/types.ts";
 
 const entry = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
 const capabilities = JSON.parse(readFileSync(new URL("../fixtures/t3/capabilities-full.json", import.meta.url), "utf8"));
+const goCapabilities = JSON.parse(readFileSync(new URL("../fixtures/t3/capabilities-opencode.json", import.meta.url), "utf8"));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args],
   { encoding: "utf8" });
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
@@ -57,7 +58,8 @@ function fixture(t: TestContext, hosts: Hosts | "default" = "default") {
     assert.ifError(result.error);
     return JSON.parse(result.stdout);
   };
-  const importCatalog = (project = repo) => cli(["catalog", "import", "--policy", policy, "--project", project], capabilities);
+  const importCatalog = (project = repo, snapshot = capabilities) =>
+    cli(["catalog", "import", "--policy", policy, "--project", project], snapshot);
   importCatalog();
   const write = { category: "implement_feature", size: "normal", risk: "normal", access: "write", needs: [], project: repo, depth: 0 };
   const read = { ...write, category: "routine_review", access: "read" };
@@ -73,6 +75,95 @@ function fixture(t: TestContext, hosts: Hosts | "default" = "default") {
 }
 
 type Fixture = ReturnType<typeof fixture>;
+
+function goFixture(t: TestContext, explicit: boolean) {
+  const f = fixture(t);
+  const policy = readFileSync(f.policy, "utf8").replace(
+    /(\[tasks\.implement_feature\][^[]*?fallback = \[)/,
+    '$1{ role = "ember", effort = "high" }, ',
+  );
+  writeFileSync(f.policy, policy + `
+[providers.opencode-go]
+
+[roles.ember]
+provider = "opencode-go"
+model = "opencode-go/muse-ember-1.1"
+max_effort = "high"
+
+[tasks.go_first]
+row = 100
+label = "Try Go first"
+primary = { role = "ember", effort = "high" }
+fallback = [{ role = "sol", effort = "medium" }]
+escalation = []
+human_review = false
+`);
+  const hosts = (instance?: string, settings: { projects?: string[]; verified?: string; extra?: string } = {}) => {
+    f.setHosts({ allowed: [f.repo] });
+    if (instance) appendFileSync(join(f.dir, "hosts.toml"), `[t3.instances.${instance}]
+provider = "opencode-go"
+verified_on = ${settings.verified ?? day(0)}
+${settings.projects ? `projects = ${JSON.stringify(settings.projects)}` : ""}
+${settings.extra ?? 'sign_in = "subscription"\nbilling = "included_only"'}
+`);
+  };
+  hosts("opencode", { projects: [f.repo] });
+  f.importCatalog(f.repo, { providers: [...capabilities.providers, { ...goCapabilities.providers[0], omittedModels: 1 }] });
+
+  const catalogArgs: string[] = [];
+  if (explicit) {
+    const path = join(f.dir, "catalog.json");
+    writeFileSync(path, f.sql("SELECT catalog FROM catalogs").catalog as string);
+    catalogArgs.push("--catalog", path);
+  }
+  const route = (request: object = f.write) => f.cli(["route", "--policy", f.policy, ...catalogArgs], request);
+  const followUp = (id: string) => f.cli(["report", id, "--policy", f.policy, ...catalogArgs], {
+    sequence: 1, attempt: 1, kind: "dispatch_rejected", cause: "model_unavailable", request: f.write,
+  });
+  return { ...f, hosts, route, followUp, first: { ...f.write, category: "go_first" } };
+}
+
+for (const [condition, revoke, explicit] of [
+  ["the instance is unbound", (f) => f.hosts(), false],
+  ["another instance is bound", (f) => f.hosts("other", { projects: [f.repo] }), true],
+  ["projects is missing", (f) => f.hosts("opencode"), true],
+  ["only another project is listed", (f) => f.hosts("opencode", { projects: [join(f.dir, "other")] }), false],
+  ["the attestation expires", (f) => f.hosts("opencode", { projects: [f.repo], verified: day(-40) }), false],
+  ["the attestation is invalidated", (f) => f.hosts("opencode", { projects: [f.repo],
+    extra: 'sign_in = "subscription"\nbilling = "included_only"\ninvalidated = true' }), true],
+  ["sign-in uses an API key", (f) => f.hosts("opencode", { projects: [f.repo],
+    extra: 'sign_in = "api_key"\nbilling = "included_only"' }), false],
+  ["billing is unconfirmed", (f) => f.hosts("opencode", { projects: [f.repo],
+    extra: 'sign_in = "subscription"\nbilling = "unconfirmed"' }), true],
+] satisfies [string, (f: ReturnType<typeof goFixture>) => void, boolean][]) {
+  test(`Go opt-in is rechecked on first offers, follow-ups, and replays when ${condition}`, (t) => {
+    const f = goFixture(t, explicit);
+    const expectDispatch = (result: ReturnType<typeof f.route>, instance: string) => {
+      assert.equal(result.action, "delegate");
+      assert.equal(result.dispatch.target.providerInstanceId, instance);
+      assert.equal(result.refresh, undefined);
+    };
+    const release = (id: string) => assert.equal(f.cli(["release", id]).action, "released");
+    const first = f.route(f.first);
+    expectDispatch(first, "opencode");
+    release(first.decisionId);
+
+    const offered = f.route();
+    expectDispatch(f.followUp(offered.decisionId), "opencode");
+    revoke(f);
+    const replay = f.followUp(offered.decisionId);
+    assert.deepEqual([replay.action, replay.duplicate], ["manual", true]);
+    assert.equal(replay.dispatch, undefined);
+    assert.equal(replay.dispatchPreview, undefined);
+    assert.equal(f.slots(), 1);
+    release(offered.decisionId);
+
+    const incumbent = f.route(f.first);
+    expectDispatch(incumbent, "codex");
+    release(incumbent.decisionId);
+    expectDispatch(f.followUp(f.route().decisionId), "claude");
+  });
+}
 
 test("a delegation needs a stored lifecycle, and it carries real dispatch arguments", (t) => {
   const f = fixture(t);

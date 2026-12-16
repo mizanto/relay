@@ -10,3 +10,10 @@ billing = "unconfirmed"
 provider = "anthropic"
 sign_in = "unknown"
 billing = "unconfirmed"
+
+# OpenCode Go requires a current attestation and an explicit checkout root.
+# [t3.instances.opencode]
+# provider = "opencode-go"
+# projects = ["/absolute/path/to/checkout"]
+# sign_in = "unknown"
+# billing = "unconfirmed"

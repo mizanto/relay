@@ -36,3 +36,17 @@ test("only a current explicit subscription attestation permits delegation", (t) 
   writeFileSync(path, header + '[t3.instances.other]\nprovider = "example"\n');
   assert.throws(() => readHostConfig(path), /one instance per provider/);
 });
+
+test("instance projects are optional and must be absolute paths", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "relay-hosts-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, "hosts.toml");
+  const header = '[t3.instances.opencode]\nprovider = "opencode-go"\n';
+  writeFileSync(path, header);
+  assert.equal(readHostConfig(path).instances.opencode?.projects, undefined);
+  const project = join(directory, "project");
+  writeFileSync(path, header + `projects = ${JSON.stringify([project])}\n`);
+  assert.deepEqual(readHostConfig(path).instances.opencode?.projects, [project]);
+  writeFileSync(path, header + 'projects = ["relative/project"]\n');
+  assert.throws(() => readHostConfig(path), /Invalid hosts.toml configuration/);
+});

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { importCapabilities, supportedCatalog } from "../../../src/adapters/t3/catalog.ts";
+import { importCapabilities } from "../../../src/adapters/t3/catalog.ts";
+import { routingCatalog } from "../../../src/cli/catalog-source.ts";
 import { readPolicy } from "../../../src/cli/policy-file.ts";
 import { selectRoute } from "../../../src/core/route.ts";
 import { catalogObservedFor } from "../../../src/core/types.ts";
@@ -10,6 +11,8 @@ import type { Request } from "../../../src/core/types.ts";
 const policy = readPolicy(new URL("../../../config/policy.toml", import.meta.url));
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../../fixtures/t3/${name}`, import.meta.url), "utf8"));
 const now = Date.UTC(2026, 11, 15, 12);
+const hosts = { attestationDays: 30, allowedProjects: [], instances: {} };
+const checkout = { id: "project", path: "/project", git: true };
 const request: Request = { category: "complex_debugging", size: "normal", risk: "normal", access: "read",
   needs: [], project: "/project", depth: 0 };
 const route = (catalog: ReturnType<typeof importCapabilities>["catalog"], overrides: Partial<Request> = {}) =>
@@ -47,7 +50,7 @@ test("OpenCode import keeps exact policy IDs and normalizes variants at standard
   const before = importCapabilities(raw, { policy, now });
   assert.deepEqual(before.catalog.providers, []);
   assert.deepEqual(before.diagnostics, ["provider_not_in_policy:opencode-go"]);
-  assert.deepEqual(supportedCatalog(catalog).providers, []);
+  assert.deepEqual(routingCatalog(catalog, hosts, checkout, now).providers, []);
 });
 
 test("an OpenCode model without the requested high variant is excluded", () => {
@@ -121,7 +124,7 @@ test("unknown drivers, disabled instances, and empty catalogs are excluded", () 
 test("the driver table also filters explicit catalogs", () => {
   const { catalog } = importCapabilities(fixture("capabilities-full.json"), { policy, now });
   const unknown = { ...catalog, providers: [{ ...catalog.providers[0]!, provider: "mystery" }] };
-  assert.deepEqual(supportedCatalog(unknown).providers, []);
+  assert.deepEqual(routingCatalog(unknown, hosts, checkout, now).providers, []);
 });
 
 test("two instances of one provider need the host configuration to choose", () => {

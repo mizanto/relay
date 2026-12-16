@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { effortSchema, type Policy } from "../../core/policy.ts";
 import { CATALOG_LIFETIME, catalogSchema, type Catalog } from "../../core/types.ts";
-import { driverForKind, driverForProvider, type Driver } from "./drivers.ts";
+import { driverForKind, type Driver } from "./drivers.ts";
 
 // Unknown fields are stripped on parse, so they can't reach storage or output.
 const optionValue = z.union([z.string(), z.boolean(), z.number()]);
@@ -130,12 +130,4 @@ export function importCapabilities(raw: unknown, options: ImportOptions): { cata
       ...(Object.keys(searched).length ? { searched } : {}) }),
     diagnostics,
   };
-}
-
-/** Keeps only providers available for routing without per-project opt-in. */
-export function supportedCatalog(catalog: Catalog): Catalog {
-  return { ...catalog, providers: catalog.providers.filter(({ provider }) => {
-    const driver = driverForProvider(provider);
-    return driver && !driver.optIn;
-  }) };
 }

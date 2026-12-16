@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { selectRoute } from "../core/route.ts";
 import type { Policy } from "../core/policy.ts";
 import { requestSchema, type Decision, type Request } from "../core/types.ts";
-import { boundRefresh, defaultHost, explicitCatalog, storedCatalog, type CatalogSource, type RefreshHint } from "./catalog-source.ts";
+import { boundRefresh, defaultHost, explicitCatalog, routingCatalog, storedCatalog, type CatalogSource, type RefreshHint } from "./catalog-source.ts";
 import { resolveCheckout, type Checkout } from "./checkout.ts";
 import { gateDelegation } from "./delegation.ts";
 import { fingerprintCheckout, type GitFingerprint } from "./git-fingerprint.ts";
@@ -96,17 +96,18 @@ export function decideRoute(input: RouteInput, checkout: Checkout, onRecommendat
         if (policy.limits.max_children !== prepared.limits.max_children
             || current.id !== checkout.id || current.path !== checkout.path) return { retry: "changed" };
 
-        const source: CatalogSource = explicit ?? storedCatalog(state, scope);
-        const selected = selectRoute({ policy, request, catalog: source.catalog, now,
+        const source = explicit ?? storedCatalog(state, scope);
+        const catalog = source.catalog && routingCatalog(source.catalog, hosts, current, now);
+        const selected = selectRoute({ policy, request, catalog, now,
           availability: { disabledUntil: state.disabledUntil(now) } });
-        const bounded = boundRefresh(state, scope, selected, source, policy, now);
+        const bounded = boundRefresh(state, scope, selected, { ...source, catalog }, policy, now);
         let recommendation = bounded.decision;
         if (recommendation.route && !launch) {
           recommendation = { action: "stop", reasons: ["worktree_unavailable"], excluded: recommendation.excluded,
             policyVersion: recommendation.policyVersion };
         }
         onRecommendation?.(recommendation);
-        const gated = gateDelegation({ decision: recommendation, hosts, checkout, request, catalog: source.catalog,
+        const gated = gateDelegation({ decision: recommendation, hosts, checkout, request, catalog,
           decisionId: id, attempt: 1, isolation: launch?.isolation ?? "shared", now });
         if (gated.decision.action === "delegate" && fingerprint === undefined && needsFingerprint(checkout, launch?.reservation)) {
           return { retry: "fingerprint" };
@@ -145,7 +146,7 @@ export function routeRequest(request: Request, options: RouteOptions) {
   }
 
   const explicit = options.catalogPath ? explicitCatalog(options.catalogPath) : undefined;
-  readHostConfig(join(dirname(options.policyPath), "hosts.toml"));
+  const hosts = readHostConfig(join(dirname(options.policyPath), "hosts.toml"));
   const id = randomUUID();
   let checkout;
   try {
@@ -163,7 +164,9 @@ export function routeRequest(request: Request, options: RouteOptions) {
     return { result: decisionResult(decision, id, extra) };
   } catch (error) {
     // No state was stored. Direct work can still proceed.
-    const local = recommendation ?? selectRoute({ policy, request, catalog: explicit?.catalog, now: Date.now() });
+    const now = Date.now();
+    const catalog = explicit?.catalog && routingCatalog(explicit.catalog, hosts, checkout, now);
+    const local = recommendation ?? selectRoute({ policy, request, catalog, now });
     if (local.action === "direct") {
       return { result: decisionResult({ ...local, reasons: [...local.reasons, "state_unavailable"] }, id) };
     }

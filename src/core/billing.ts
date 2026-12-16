@@ -9,6 +9,7 @@ export type HostConfig = {
     billing?: "included_only" | "unconfirmed";
     verifiedAt?: number;
     invalidated?: boolean;
+    projects?: string[];
   }>;
 };
 

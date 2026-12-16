@@ -1,7 +1,9 @@
 import { readFileSync, statSync } from "node:fs";
-import { supportedCatalog } from "../adapters/t3/catalog.ts";
+import { driverForProvider } from "../adapters/t3/drivers.ts";
+import { attestationStatus, type HostConfig } from "../core/billing.ts";
 import type { Policy } from "../core/policy.ts";
 import { catalogObservedFor, catalogSchema, type Catalog, type Decision } from "../core/types.ts";
+import type { Checkout } from "./checkout.ts";
 import type { State } from "./state.ts";
 
 export function readCatalog(path: string): Catalog | undefined {
@@ -34,12 +36,24 @@ export type CatalogSource = { catalog?: Catalog; importedAt: number };
 /** An explicit --catalog path replaces the stored catalog. Its modification time is the import time. */
 export function explicitCatalog(path: string): CatalogSource {
   const catalog = readCatalog(path);
-  return { catalog: catalog && supportedCatalog(catalog), importedAt: catalog ? Math.floor(statSync(path).mtimeMs) : 0 };
+  return { catalog, importedAt: catalog ? Math.floor(statSync(path).mtimeMs) : 0 };
 }
 
 export function storedCatalog(state: State, scope: CatalogScope): CatalogSource {
   const stored = state.catalog(scope.host, scope.projectId);
-  return { catalog: stored && supportedCatalog(stored.catalog), importedAt: stored?.importedAt ?? 0 };
+  return { catalog: stored?.catalog, importedAt: stored?.importedAt ?? 0 };
+}
+
+/** Filters opt-in providers before selection so an ineligible instance cannot prompt a model search. */
+export function routingCatalog(catalog: Catalog, hosts: HostConfig, checkout: Checkout, now: number): Catalog {
+  const providers = catalog.providers.filter(({ provider, instance }) => {
+    const driver = driverForProvider(provider);
+    if (!driver) return false;
+    if (!driver.optIn) return true;
+    return attestationStatus(hosts, instance, now, provider).current
+      && hosts.instances[instance]?.projects?.includes(checkout.path) === true;
+  });
+  return { ...catalog, providers };
 }
 
 export type RefreshHint = { search: string[] };

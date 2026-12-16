@@ -98,6 +98,19 @@ test("route, started, passed closes the decision and frees the slot", (t) => {
   assert.equal(f.route().action, "delegate");
 });
 
+test("a reader that changes the checkout cannot pass with a single report", (t) => {
+  const f = fixture(t);
+  writeFileSync(join(f.repo, "untracked.txt"), "dirty\n");
+  const decision = f.route(f.read);
+  assert.equal(decision.action, "delegate");
+  assert.equal(decision.dispatch.isolation, "shared");
+  writeFileSync(join(f.repo, "file.txt"), "changed\n");
+  assert.deepEqual(f.report(decision.decisionId, 1, 1, "passed"),
+    { action: "stop", reason: "checkout_changed" });
+  assert.equal(f.sql("SELECT count(*) AS total FROM attempts WHERE kind = 'started'").total, 1);
+  assert.equal(f.slots(), 0);
+});
+
 test("a fallback after a confirmed outage delegates to the other provider and keeps the slot", (t) => {
   const f = fixture(t);
   const { decisionId: id } = f.route();

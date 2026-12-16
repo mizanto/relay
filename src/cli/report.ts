@@ -42,6 +42,12 @@ type Result = {
 type Context = Omit<RouteContext, "availability"> & { hosts: HostConfig; checkout: Checkout };
 
 const stop = (reason: string): Result => ({ action: "stop", reason });
+const finalOutcomes: Report["kind"][] = ["passed", "quality_failure", "unavailable", "model_mismatch"];
+
+function startsOnOutcome(lifecycle: Lifecycle, kind: Report["kind"]): boolean {
+  return finalOutcomes.includes(kind) && (lifecycle.phase === "offered"
+    || (lifecycle.phase === "held" && lifecycle.hold === "unknown" && lifecycle.heldFrom === "offered"));
+}
 
 function ordered(lifecycle: Lifecycle, kind: Report["kind"]): boolean {
   switch (lifecycle.phase) {
@@ -141,12 +147,12 @@ function transition(state: State, id: string, lifecycle: Lifecycle, report: Repo
     lifecycle.hold = undefined;
     lifecycle.heldFrom = undefined;
   }
-  if (kind === "started") {
+  if (kind === "started" || startsOnOutcome(lifecycle, kind)) {
     state.recordAttempt(id, report.sequence, "started", lifecycle.route);
     lifecycle.phase = "running";
     lifecycle.hold = undefined;
     lifecycle.heldFrom = undefined;
-    return { action: "wait", reason: kind, attempt: lifecycle.attempt };
+    if (kind === "started") return { action: "wait", reason: kind, attempt: lifecycle.attempt };
   }
   if (kind === "in_progress" || kind === "wait_timeout" || kind === "approval_required" || kind === "check_required") {
     return { action: "wait", reason: kind, attempt: lifecycle.attempt };
@@ -232,11 +238,14 @@ function replay(state: State, id: string, stored: Result, report: Report, loadCo
 type ReportSnapshot = {
   lifecycle: Lifecycle;
   slot: NonNullable<ReturnType<State["slot"]>>;
+  effective: Report;
+  observed?: Lifecycle["observedModel"];
 };
 
 type Loader = (request: Context["request"], checkout: Checkout, state?: State) => Omit<Context, "now">;
+type Extra = { executed?: string | null; reason?: string };
 
-function reportSnapshot(state: State, id: string, report: Report, digest: string,
+function reportSnapshot(state: State, id: string, report: Report, digest: string, extra: Extra,
   loadContext: Loader, allowsProjectId?: (projectId: string) => boolean): ReportSnapshot | (Result & { duplicate?: true }) {
   const lifecycle = state.lifecycle(id);
   if (!lifecycle) return stop("decision_not_active");
@@ -247,18 +256,22 @@ function reportSnapshot(state: State, id: string, report: Report, digest: string
   const previous = state.report(id, report.sequence);
   if (previous?.digest === digest) return replay(state, id, JSON.parse(previous.result) as Result, report, loadContext);
   const slot = state.slot(id);
-  if (!slot || report.attempt !== lifecycle.attempt || report.sequence !== lifecycle.sequence + 1
-      || !ordered(lifecycle, report.kind)) return stop("report_out_of_order");
-  return { lifecycle, slot };
+  if (!slot || report.attempt !== lifecycle.attempt || report.sequence !== lifecycle.sequence + 1) {
+    return stop("report_out_of_order");
+  }
+  // A completed task on a different model keeps the result but stops further automation.
+  const observed = extra.executed === undefined ? undefined : observeModel(lifecycle.route.model, extra.executed);
+  const effective: Report = observed === "mismatched" && ["passed", "quality_failure", "check_required"].includes(report.kind)
+    ? { sequence: report.sequence, attempt: report.attempt, kind: "model_mismatch" } : report;
+  if (!ordered(lifecycle, report.kind) && !startsOnOutcome(lifecycle, effective.kind)) return stop("report_out_of_order");
+  return { lifecycle, slot, effective, observed };
 }
-
-type Extra = { executed?: string | null; reason?: string };
 
 function processReport(directory: string, id: string, report: Report, loadContext: Loader, extra: Extra,
   allowsProjectId?: (projectId: string) => boolean) {
   const digest = createHash("sha256")
     .update(JSON.stringify(extra.executed === undefined && !extra.reason ? report : { report, extra })).digest("hex");
-  const snapshot = withState(directory, (state) => reportSnapshot(state, id, report, digest, loadContext, allowsProjectId));
+  const snapshot = withState(directory, (state) => reportSnapshot(state, id, report, digest, extra, loadContext, allowsProjectId));
   if (!("lifecycle" in snapshot)) return snapshot;
 
   let context: Omit<Context, "now"> | undefined;
@@ -275,14 +288,14 @@ function processReport(directory: string, id: string, report: Report, loadContex
     }
   }
 
-  const checkoutIssue = snapshot.lifecycle.phase !== "offered"
-      && ["passed", "quality_failure", "unavailable", "model_mismatch", "cancelled"].includes(report.kind)
-    ? checkoutCheck(snapshot.lifecycle, snapshot.slot.path) : undefined;
+  const checkCheckout = startsOnOutcome(snapshot.lifecycle, snapshot.effective.kind)
+    || (snapshot.lifecycle.phase !== "offered" && (finalOutcomes.includes(report.kind) || report.kind === "cancelled"));
+  const checkoutIssue = checkCheckout ? checkoutCheck(snapshot.lifecycle, snapshot.slot.path) : undefined;
 
   return withState(directory, (state) => {
-    const current = reportSnapshot(state, id, report, digest, loadContext, allowsProjectId);
+    const current = reportSnapshot(state, id, report, digest, extra, loadContext, allowsProjectId);
     if (!("lifecycle" in current)) return current;
-    const { lifecycle, slot } = current;
+    const { lifecycle, slot, effective, observed } = current;
     if (lifecycle.phase !== snapshot.lifecycle.phase || lifecycle.attempt !== snapshot.lifecycle.attempt
         || lifecycle.sequence !== snapshot.lifecycle.sequence || slot.checkoutId !== snapshot.slot.checkoutId
         || slot.path !== snapshot.slot.path) return stop("report_out_of_order");
@@ -307,10 +320,6 @@ function processReport(directory: string, id: string, report: Report, loadContex
       state.saveReport(id, { ...lifecycle, sequence: report.sequence }, report.kind, digest, result);
       return result;
     }
-    // `completed` with another model than requested keeps the result but stops further automation.
-    const observed = extra.executed === undefined ? undefined : observeModel(lifecycle.route.model, extra.executed);
-    const effective: Report = observed === "mismatched" && ["passed", "quality_failure", "check_required"].includes(report.kind)
-      ? { sequence: report.sequence, attempt: report.attempt, kind: "model_mismatch" } : report;
     let result = transition(state, id, lifecycle, effective, checkoutIssue, context && { ...context, now });
     if (observed) {
       lifecycle.observedModel = observed;

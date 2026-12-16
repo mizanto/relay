@@ -188,6 +188,54 @@ test("a lost launch response that is later found resolves to a started attempt o
   assert.equal(f.cli(["status"]).slots.length, 1);
 });
 
+for (const held of [false, true]) {
+  for (const [kind, next] of [
+    ["quality_failure", "escalation"], ["unavailable", "fallback"], ["passed", undefined], ["model_mismatch", undefined],
+  ] as const) {
+    test(`one ${kind} report ${held ? "after an unknown launch" : "from an offer"} matches an explicit start`, (t) => {
+      const implicit = fixture(t);
+      const explicit = fixture(t);
+      const sequence = held ? 2 : 1;
+      const until = Date.now() + 60_000;
+      if (held) {
+        assert.equal(implicit.report(1, 1, "unknown").reason, "unknown");
+        assert.equal(explicit.report(1, 1, "unknown").reason, "unknown");
+      }
+      const fields = (f: ReturnType<typeof fixture>) => {
+        if (kind === "quality_failure") return { request: f.request };
+        if (kind === "unavailable") return { request: f.request, cause: "quota_exhausted", stopped: true, until };
+        return {};
+      };
+      assert.equal(explicit.report(sequence, 1, "started").reason, "started");
+      const expected = explicit.report(sequence + 1, 1, kind, fields(explicit));
+      const result = implicit.report(sequence, 1, kind, fields(implicit));
+      assert.equal(result.reason, expected.reason);
+      assert.equal(result.route?.source, next);
+      if (expected.dispatch) {
+        expected.dispatch.clientRequestId = `relay:${implicit.id}:2`;
+      }
+      assert.deepEqual(result, expected);
+
+      const saved = (f: ReturnType<typeof fixture>) => {
+        const { sequence, requestHash, ...lifecycle } = JSON.parse(f.sql("SELECT data FROM lifecycles")?.data as string);
+        const { slots, disabledUntil } = f.cli(["status"]);
+        return {
+          lifecycle, disabledUntil,
+          slots: slots.map(({ phase, writer }: { phase: string; writer: boolean }) => ({ phase, writer })),
+          attempt: f.sql("SELECT kind, route FROM attempts"),
+          total: f.sql("SELECT count(*) AS total FROM attempts")?.total,
+        };
+      };
+      assert.deepEqual(saved(implicit), saved(explicit));
+      assert.equal(implicit.sql("SELECT sequence FROM attempts")?.sequence, sequence);
+      assert.deepEqual(implicit.report(sequence, 1, kind, fields(implicit)), { ...result, duplicate: true });
+      assert.equal(implicit.report(sequence, 1, "started").reason, "report_out_of_order");
+      assert.equal(implicit.report(sequence + 1, 1, "started").reason, "report_out_of_order");
+      assert.deepEqual(saved(implicit), saved(explicit));
+    });
+  }
+}
+
 test("an unknown outcome of a running task can't later become a start", (t) => {
   const f = fixture(t);
   f.report(1, 1, "started");

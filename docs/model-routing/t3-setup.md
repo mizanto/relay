@@ -59,7 +59,7 @@ Back up each instruction file, show the proposed diff, and get approval before e
 
 In T3 Code, handle small tasks in the current thread. Before delegating a separate task, call the Relay MCP tool `relay_route` with the absolute checkout root. Honor explicit user model choices and project permissions.
 
-- For `delegate`, pass the supplied dispatch arguments unchanged to `delegate_task`. Use the decision ID to report launch and outcome with `relay_report`, and verify the result before marking it passed.
+- For `delegate`, pass the supplied dispatch arguments unchanged to `delegate_task`. Use the decision ID with `relay_report`. For writes, report `started` after confirming the launch, then report the outcome. For reads, send one final report. Verify the result before marking it passed and skip progress reports.
 - For `direct`, work in the current thread. For `manual`, show the recommendation. For `stop`, follow the stated reason and pause delegation. For `refresh_catalog`, ask for a catalog refresh before retrying.
 - If the Relay tools are unavailable, continue in the current thread within its permissions and say routing was skipped.
 ```
@@ -79,7 +79,7 @@ Import the T3 catalog from your own shell with `relay catalog import` before usi
 
 Use absolute paths to the allowlisted checkout roots for project inputs. The server uses a shared checkout for read tasks because testing Git cleanliness can invoke a checkout's configured clean filters. Shared readers and writers use Relay's existing slot rules. An explicit worktree request for a write still works. Both clients share provider disable times and can see and report decisions for any allowlisted project.
 
-Open new test threads in T3. Check that both Codex permission modes (`auto-accept-edits` and `auto`) and Claude can see the tools. In each, call `relay_check` and check for a healthy state and a fresh catalog. Make one agreed read-only route, confirm its decision appears in `relay_status`, and report the child outcome. Verify the slot is released. The offline stdio test covers parallel route requests with two server processes sharing one state directory.
+Open new test threads in T3. Check that both Codex permission modes (`auto-accept-edits` and `auto`) and Claude can see the tools. In each, call `relay_check` and check for a healthy state and a fresh catalog. Make one agreed read-only route, confirm its decision appears in `relay_status`, and send one final report with `sequence: 1` and `attempt: 1` after verifying the outcome. Verify the slot is released. The offline stdio test covers parallel route requests with two server processes sharing one state directory.
 
 ## Update and roll back
 

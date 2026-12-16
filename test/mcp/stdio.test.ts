@@ -123,4 +123,28 @@ verified_on = ${verified}
   assert.deepEqual((await first.result("relay_status")).slots, []);
   allowProject(nested);
   assert.equal((await second.result("relay_report", cancel)).reason, "project_not_allowed");
+
+  allowProject(project);
+  const completed = await first.result("relay_route", { ...request, access: "read", category: "routine_review" });
+  assert.equal(completed.action, "delegate");
+  const finalReport = {
+    decisionId: completed.decisionId, report: {
+      sequence: 1, attempt: 1, kind: "t3_result", check: "passed",
+      result: { status: "completed", executedModel: completed.route.model },
+    },
+  };
+  const closed = { action: "close", reason: "passed", observedModel: "confirmed" };
+  assert.deepEqual(await second.result("relay_report", finalReport), closed);
+  assert.deepEqual(await first.result("relay_report", finalReport), { ...closed, duplicate: true });
+  assert.deepEqual((await first.result("relay_status")).slots, []);
+
+  const mismatched = await first.result("relay_route", { ...request, access: "read", category: "routine_review" });
+  assert.equal(mismatched.action, "delegate");
+  assert.deepEqual(await second.result("relay_report", {
+    decisionId: mismatched.decisionId, report: {
+      sequence: 1, attempt: 1, kind: "t3_result",
+      result: { status: "completed", executedModel: "different-model" },
+    },
+  }), { action: "stop", reason: "model_mismatch", observedModel: "mismatched" });
+  assert.deepEqual((await first.result("relay_status")).slots, []);
 });

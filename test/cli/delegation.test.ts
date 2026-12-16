@@ -111,6 +111,20 @@ test("a reader that changes the checkout cannot pass with a single report", (t) 
   assert.equal(f.slots(), 0);
 });
 
+test("a reader held as unknown from an offer cannot pass after the checkout changes", (t) => {
+  const f = fixture(t);
+  // A dirty checkout makes the reader share it, so the offer records a fingerprint. A clean one gets a worktree.
+  writeFileSync(join(f.repo, "untracked.txt"), "dirty\n");
+  const decision = f.route(f.read);
+  assert.equal(decision.action, "delegate");
+  assert.equal(decision.dispatch.isolation, "shared");
+  assert.equal(f.report(decision.decisionId, 1, 1, "unknown").action, "stop");
+  writeFileSync(join(f.repo, "file.txt"), "changed\n");
+  assert.deepEqual(f.report(decision.decisionId, 2, 1, "passed"), { action: "stop", reason: "checkout_changed" });
+  assert.equal(f.sql("SELECT count(*) AS total FROM attempts WHERE kind = 'started'").total, 1);
+  assert.equal(f.slots(), 0);
+});
+
 test("a fallback after a confirmed outage delegates to the other provider and keeps the slot", (t) => {
   const f = fixture(t);
   const { decisionId: id } = f.route();

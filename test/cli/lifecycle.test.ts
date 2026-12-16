@@ -25,7 +25,7 @@ function fixture(t: TestContext, access = "write") {
   const today = new Date().toISOString().slice(0, 10);
   // Test values: the project is allowed, and both instances are attested for subscription use.
   const hosts = (openai: string, anthropic: string) => writeFileSync(join(temp, "hosts.toml"),
-    `# CREDENTIAL_MARKER\nallowed_projects = ["${project}"]\n`
+    `allowed_projects = ["${project}"]\n`
     + [[openai, "openai"], [anthropic, "anthropic"]].map(([name, provider]) =>
       `[t3.instances.${name}]\nprovider = "${provider}"\nsign_in = "subscription"\nbilling = "included_only"\nverified_on = ${today}\n`).join(""));
   hosts("sample-openai", "sample-anthropic");
@@ -379,20 +379,48 @@ exec "$RELAY_TEST_GIT" "$@"
 test("the database and CLI streams omit task text, credentials, and project paths outside slots", (t) => {
   const f = fixture(t);
   const options = { ...f.request, project: f.project };
-  const markers = { prompt: "PROMPT_MARKER", summary: "SUMMARY_MARKER", code: "CODE_MARKER", credentials: "CREDENTIAL_MARKER" };
+  const markers = { prompt: "PROMPT_MARKER", summary: "SUMMARY_MARKER", code: "CODE_MARKER" };
+  const credential = "CREDENTIAL_MARKER";
   const args = ["route", "--state-dir", f.directory, "--policy", f.policy, "--catalog", f.catalog];
+  const streams: string[] = [];
+  const run = (extra: string[], input: object, catalog = f.catalog) => {
+    const result = spawnSync(process.execPath, [entry, ...extra, "--state-dir", f.directory, "--policy", f.policy,
+      "--catalog", catalog], { encoding: "utf8", input: JSON.stringify(input) });
+    assert.ifError(result.error);
+    streams.push(result.stdout, result.stderr);
+    return result;
+  };
   const rejected = spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", input: JSON.stringify({ ...options, ...markers }) });
+  streams.push(rejected.stdout, rejected.stderr);
+
+  // A catalog with a credential in an extra `account` field is rejected without echoing it.
+  const snapshot = JSON.parse(readFileSync(f.catalog, "utf8"));
+  snapshot.providers[0].account = credential;
+  const badCatalog = join(f.temp, "catalog-account.json");
+  writeFileSync(badCatalog, JSON.stringify(snapshot));
+  const catalogRun = run(["route"], options, badCatalog);
+  assert.notEqual(catalogRun.status, 0);
+
+  // A `hosts.toml` with an extra key that holds a credential is rejected without echoing it.
+  const hostsPath = join(f.temp, "hosts.toml");
+  const goodHosts = readFileSync(hostsPath, "utf8");
+  writeFileSync(hostsPath, `api_key = "${credential}"\n${goodHosts}`);
+  const hostsRun = run(["route"], options);
+  assert.notEqual(hostsRun.status, 0);
+  writeFileSync(hostsPath, goodHosts.replace("[t3.instances", `token = "${credential}"\n[t3.instances`));
+  assert.notEqual(run(["route"], options).status, 0);
+  writeFileSync(hostsPath, goodHosts);
+
   const decision = f.cli(["route", "--policy", f.policy, "--catalog", f.catalog], options);
   // The seeded shared writer holds the checkout, so a second writer is refused.
   assert.deepEqual([decision.action, decision.reasons], ["stop", ["checkout_in_use"]]);
-  const refused = f.report(1, 1, "started", markers);
+  const refused = f.report(1, 1, "started", { ...markers, account: credential });
   assert.equal(refused.reason, "report_invalid");
   f.report(1, 1, "started");
   f.report(2, 1, "passed");
   const database = readFileSync(f.path).toString();
-  for (const marker of Object.values(markers)) {
-    assert.ok(!(database + rejected.stdout + rejected.stderr + JSON.stringify(decision) + JSON.stringify(refused)).includes(marker));
-  }
+  const everything = database + streams.join("") + JSON.stringify(decision) + JSON.stringify(refused);
+  for (const marker of [...Object.values(markers), credential]) assert.ok(!everything.includes(marker), marker);
   assert.ok(!(rejected.stdout + rejected.stderr + JSON.stringify(decision)).includes(f.project));
   const decisionLog = f.sql("SELECT group_concat(decision || project_id) AS data FROM decisions")?.data as string;
   assert.ok(!decisionLog.includes(f.project));
@@ -434,6 +462,14 @@ test("the observed model is confirmed, mismatched, or unobserved without guessin
       assert.equal(f.report(3, 1, "t3_result", { result: t3("completed"), check: "passed" }).reason, "report_out_of_order");
     }
   }
+});
+
+test("a completion on another model without a check from an offer stops as a mismatch", (t) => {
+  const f = fixture(t);
+  const result = f.report(1, 1, "t3_result", { result: t3("completed_executed_model_differs") });
+  assert.deepEqual([result.action, result.reason, result.observedModel], ["stop", "model_mismatch", "mismatched"]);
+  assert.equal(f.sql("SELECT count(*) AS total FROM attempts WHERE kind = 'started'")?.total, 1);
+  assert.equal(f.cli(["status"]).slots.length, 0);
 });
 
 test("a failed task without a confirmed cause is held, and one with a cause falls back", (t) => {

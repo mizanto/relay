@@ -110,9 +110,15 @@ export function selectRoute(inputs: Inputs): Decision {
 
   const task = taskForRequest(policy, request);
   if (!task) return decide("stop", ["review_category_missing"]);
+  const { catalog, availability, now } = inputs;
+  const provider = policy.roles[task.primary.role]!.provider;
+  // When the optional provider is off, the first incumbent gets the normal primary attempt budget.
+  const useIncumbent = task.primary_requires_provider && catalog
+    && (!catalog.providers.some((entry) => entry.provider === provider) || (availability?.disabledUntil?.[provider] ?? 0) > now);
+  const [primary, ...fallback] = useIncumbent ? task.fallback : [task.primary, ...task.fallback];
   const { routes, excluded, refresh } = inspectCandidates({ ...inputs, policy, request }, [
-    { ...task.primary, source: "primary" },
-    ...task.fallback.map((route): Candidate => ({ ...route, source: "fallback" })),
+    { ...primary!, source: "primary" },
+    ...fallback.map((route): Candidate => ({ ...route, source: "fallback" })),
   ]);
   if (refresh) return decide("refresh_catalog", [refresh], excluded);
   const route = routes[0];

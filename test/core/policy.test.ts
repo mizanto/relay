@@ -18,10 +18,12 @@ test("reports invalid references and hard limits with field paths", () => {
     }],
     ["tasks.routine_review.row", (input) => { input.tasks.routine_review!.row = 21; }],
     ["roles.sonnet.model", (input) => { input.roles.sonnet!.model = "claude-fable-5-2"; }],
+    ["roles.ember.model", (input) => { input.roles.ember!.model = "anthropic/claude-sonnet-5-5"; }],
     ["tasks.routine_review.fallback.0.role", (input) => {
       input.tasks.routine_review!.fallback = [{ role: "terra", effort: "medium" }];
     }],
     ["limits.max_attempts", (input) => { input.limits.max_attempts = 4; }],
+    ["tasks.explore_codebase.fallback", (input) => { input.tasks.explore_codebase!.fallback = []; }],
   ];
   for (const [path, mutate] of cases) {
     const input = structuredClone(policy);

@@ -72,6 +72,8 @@ Confidence applies to the choice of primary model. **Medium** means a closely re
 
 ## How to apply the table
 
+When OpenCode Go is off or disabled for row 12, Terra Medium is the primary and Sonnet Medium is the fallback.
+
 1. First check user constraints, subscription access without paid overages, permissions, data sharing, tools, and context size. Use standard speed, exclude Fable, and cap automatic Astra selection at M. If the required mode is unavailable, rule out the candidate and state the reason. Any substitution with a more expensive model must be explicit.
 2. Use the fallback when the primary model is unavailable. Shift work in advance only between verified equivalents, taking into account the remaining quota and time to reset for both windows. When limits are unknown, keep the primary route until there is an explicit signal. API prices and benchmark results expressed in dollars do not measure subscription usage.
 3. Escalate once if a specific check still fails after resolving environment errors. When a row lists two models, use the first one that is available and hasn't been tried at the same or higher effort. Pass along the original task, current diff, verification results, and unresolved question. If the escalation candidate is unavailable, has already been used, or offers no expected advantage after the fallback, stop and describe the unresolved problem. “Expert” marks the limit of automation and means handing the result to a person. For No. 27, Opus H provides one second opinion before human review. The cited code benchmarks show similar results for Opus and Astra, so any gain from this step still needs to be measured. A quota shortage alone is insufficient grounds to repeat a check with another provider under the escalation rule.

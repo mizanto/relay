@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { importCapabilities } from "../../../src/adapters/t3/catalog.ts";
 import { routingCatalog } from "../../../src/cli/catalog-source.ts";
+import { resolveCheckout } from "../../../src/cli/checkout.ts";
 import { readPolicy } from "../../../src/cli/policy-file.ts";
 import { selectRoute } from "../../../src/core/route.ts";
 import { catalogObservedFor } from "../../../src/core/types.ts";
@@ -21,12 +22,14 @@ const route = (catalog: ReturnType<typeof importCapabilities>["catalog"], overri
 const ember = "opencode-go/muse-ember-1.1";
 const flash = "opencode-go/deepseek-v4.1-flash";
 const kimi = "opencode-go/kimi-k3.1-pro";
+const metered = "anthropic/claude-sonnet-5-5";
 const goPolicy: typeof policy = {
   ...policy,
   roles: {
     ...policy.roles,
     flash: { provider: "opencode-go", model: flash, max_effort: "high" },
     kimi: { provider: "opencode-go", model: kimi, max_effort: "high" },
+    metered: { provider: "opencode-go", model: metered, max_effort: "high" },
   },
 };
 
@@ -52,6 +55,16 @@ test("OpenCode import keeps exact policy IDs and normalizes variants at standard
   assert.deepEqual(excluded.catalog.providers, []);
   assert.deepEqual(excluded.diagnostics, ["provider_not_in_policy:opencode-go"]);
   assert.deepEqual(routingCatalog(catalog, hosts, checkout, now).providers, []);
+});
+
+test("an explicit Go catalog retains only subscription model IDs", () => {
+  const { catalog } = importCapabilities(fixture("capabilities-opencode.json"), { policy, now });
+  const provider = catalog.providers[0]!;
+  provider.models.push({ ...provider.models[0]!, model: metered });
+  const project = resolveCheckout(process.cwd());
+  const eligible = { ...hosts, instances: { opencode: { provider: "opencode-go", signIn: "subscription" as const,
+    billing: "included_only" as const, verifiedAt: now, projects: [project.path] } } };
+  assert.deepEqual(routingCatalog(catalog, eligible, project, now).providers[0]?.models.map(({ model }) => model), [ember]);
 });
 
 test("an OpenCode model without the requested high variant is excluded", () => {

@@ -1,9 +1,10 @@
 import { readFileSync, statSync } from "node:fs";
 import { driverForProvider } from "../adapters/t3/drivers.ts";
 import { attestationStatus, type HostConfig } from "../core/billing.ts";
-import type { Policy } from "../core/policy.ts";
+import { allowsModelId, type Policy } from "../core/policy.ts";
 import { catalogObservedFor, catalogSchema, type Catalog, type Decision } from "../core/types.ts";
 import type { Checkout } from "./checkout.ts";
+import { projectAllowed } from "./delegation.ts";
 import type { State } from "./state.ts";
 
 export function readCatalog(path: string): Catalog | undefined {
@@ -46,12 +47,15 @@ export function storedCatalog(state: State, scope: CatalogScope): CatalogSource 
 
 /** Filters opt-in providers before selection so an ineligible instance cannot prompt a model search. */
 export function routingCatalog(catalog: Catalog, hosts: HostConfig, checkout: Checkout, now: number): Catalog {
-  const providers = catalog.providers.filter(({ provider, instance }) => {
+  const providers = catalog.providers.flatMap((entry) => {
+    const { provider, instance } = entry;
     const driver = driverForProvider(provider);
-    if (!driver) return false;
-    if (!driver.optIn) return true;
-    return attestationStatus(hosts, instance, now, provider).current
-      && hosts.instances[instance]?.projects?.includes(checkout.path) === true;
+    if (!driver) return [];
+    if (!driver.optIn) return [entry];
+    const projects = hosts.instances[instance]?.projects;
+    if (!attestationStatus(hosts, instance, now, provider).current
+        || !projects || !projectAllowed({ ...hosts, allowedProjects: projects }, checkout)) return [];
+    return [{ ...entry, models: entry.models.filter(({ model }) => allowsModelId(provider, model)) }];
   });
   return { ...catalog, providers };
 }

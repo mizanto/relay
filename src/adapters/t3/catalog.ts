@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { effortSchema, type Policy } from "../../core/policy.ts";
+import { allowsModelId, effortSchema, type Policy } from "../../core/policy.ts";
 import { CATALOG_LIFETIME, catalogSchema, type Catalog } from "../../core/types.ts";
 import { driverForKind, type Driver } from "./drivers.ts";
 
@@ -37,7 +37,9 @@ type CatalogModel = CatalogProvider["models"][number];
 function wantedModels(policy: Policy): Record<string, Set<string>> {
   const wanted: Record<string, Set<string>> = {};
   for (const provider of Object.keys(policy.providers)) wanted[provider] = new Set();
-  for (const { provider, model } of Object.values(policy.roles)) wanted[provider]?.add(model);
+  for (const { provider, model } of Object.values(policy.roles)) {
+    if (allowsModelId(provider, model)) wanted[provider]?.add(model);
+  }
   return wanted;
 }
 

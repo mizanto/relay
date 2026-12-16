@@ -20,6 +20,7 @@ function routes(cell: string): RouteSpec[] {
 test("all 36 documented rows and every route match policy.toml", () => {
   const rows = [...markdown.matchAll(/^\| (\d+) \| (.+?) \| (.+?) \| (.+?) \| (.+?) \|/gm)];
   const entries = Object.values(policy.tasks).sort((a, b) => a.row - b.row);
+  const conditionalRow = markdown.match(/^When OpenCode Go is off or disabled for row (\d+),/m)?.[1];
   assert.equal(rows.length, 36);
   assert.equal(entries.length, rows.length);
   for (const [index, [, row, label, primary, fallback, escalation]] of rows.entries()) {
@@ -27,6 +28,7 @@ test("all 36 documented rows and every route match policy.toml", () => {
       row: Number(row),
       label,
       primary: routes(primary!)[0],
+      ...(row === conditionalRow ? { primary_requires_provider: true } : {}),
       fallback: routes(fallback!),
       escalation: routes(escalation!),
       human_review: /expert/i.test(escalation!),

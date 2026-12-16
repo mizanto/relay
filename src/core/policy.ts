@@ -9,6 +9,10 @@ const name = z.string().min(1);
 const routeSchema = z.strictObject({ role: id, effort: effortSchema });
 export type RouteSpec = z.infer<typeof routeSchema>;
 
+export function allowsModelId(provider: string, model: string): boolean {
+  return provider !== "opencode-go" || /^opencode-go\/[^/\s]+$/.test(model);
+}
+
 const policySchema = z.strictObject({
   version: name,
   limits: z.strictObject({
@@ -27,6 +31,7 @@ const policySchema = z.strictObject({
     row: z.int().positive(),
     label: name,
     primary: routeSchema,
+    primary_requires_provider: z.boolean().optional(),
     fallback: z.array(routeSchema),
     escalation: z.array(routeSchema),
     human_review: z.boolean(),
@@ -41,6 +46,9 @@ const policySchema = z.strictObject({
     }
     if (policy.limits.forbidden_models.includes(role.model)) {
       issue(["roles", id, "model"], "Forbidden model");
+    }
+    if (!allowsModelId(role.provider, role.model)) {
+      issue(["roles", id, "model"], "Expected an opencode-go/ model ID for the Go subscription");
     }
   }
   const rows = new Set<number>();
@@ -58,6 +66,9 @@ const policySchema = z.strictObject({
     };
 
     const primary = check(task.primary, ["primary"]);
+    if (task.primary_requires_provider && task.fallback.length === 0) {
+      issue(["tasks", id, "fallback"], "A conditional primary needs a fallback");
+    }
     for (const [index, route] of task.fallback.entries()) {
       const role = check(route, ["fallback", index]);
       if (role && role.provider === primary?.provider) {

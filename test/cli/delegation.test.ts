@@ -92,7 +92,7 @@ ${settings.projects ? `projects = ${JSON.stringify(settings.projects)}` : ""}
 ${settings.extra ?? 'sign_in = "subscription"\nbilling = "included_only"'}
 `);
   };
-  hosts("opencode", { projects: [f.repo] });
+  hosts("opencode", { projects: [f.repo + "/"] });
   f.importCatalog(f.repo, { providers: [...capabilities.providers, { ...goCapabilities.providers[0], omittedModels: 1 }] });
 
   const catalogArgs: string[] = [];

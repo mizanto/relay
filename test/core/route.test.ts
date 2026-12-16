@@ -181,27 +181,45 @@ test("marks only the required tools and inputs that the catalog leaves unknown",
   }
 });
 
-
 test("Go changes only codebase exploration and preserves all incumbent routes", () => {
   const previous = structuredClone(policy);
   delete previous.providers["opencode-go"];
   delete previous.roles.ember;
+  delete previous.tasks.explore_codebase!.primary_requires_provider;
   previous.tasks.explore_codebase!.primary = { role: "terra", effort: "medium" };
   previous.tasks.explore_codebase!.fallback = [{ role: "sonnet", effort: "medium" }];
   const withGo = catalog();
   const withoutGo = { ...withGo, providers: withGo.providers.filter(({ provider }) => provider !== "opencode-go") };
   for (const [category, task] of Object.entries(policy.tasks)) {
     const taskRequest = { ...request, category };
-    const oldRoute = selectRoute({ policy: previous, request: taskRequest, catalog: withoutGo, now }).route;
-    const absentRoute = selectRoute({ policy, request: taskRequest, catalog: withoutGo, now }).route;
+    const old = selectRoute({ policy: previous, request: taskRequest, catalog: withoutGo, now });
+    const absent = selectRoute({ policy, request: taskRequest, catalog: withoutGo, now });
     const presentRoute = selectRoute({ policy, request: taskRequest, catalog: withGo, now }).route;
-    assert.deepEqual({ ...absentRoute, source: undefined }, { ...oldRoute, source: undefined }, `row ${task.row} without Go`);
+    assert.deepEqual(absent, old, `row ${task.row} without Go`);
     if (task.row === 12) {
       assert.equal(presentRoute?.role, "ember");
       assert.equal(presentRoute?.effort, "high");
     } else {
-      assert.deepEqual(presentRoute, oldRoute, `row ${task.row} with Go`);
+      assert.deepEqual(presentRoute, old.route, `row ${task.row} with Go`);
     }
+  }
+});
+
+test("exploration keeps the Sonnet fallback after Terra when Go is absent or disabled", () => {
+  const withGo = catalog();
+  const withoutGo = { ...withGo, providers: withGo.providers.filter(({ provider }) => provider !== "opencode-go") };
+  for (const context of [
+    { catalog: withoutGo },
+    { catalog: withGo, availability: { disabledUntil: { "opencode-go": now + 1 } } },
+  ]) {
+    const inputs = { ...context, policy, request: { ...request, category: "explore_codebase" }, now };
+    const primary = selectRoute(inputs).route!;
+    assert.deepEqual([primary.role, primary.effort, primary.source], ["terra", "medium", "primary"]);
+    const fallback = nextAttempt(inputs, [primary], { kind: "unavailable" });
+    assert.equal(fallback.action, "fallback");
+    assert.deepEqual([fallback.route?.role, fallback.route?.effort], ["sonnet", "medium"]);
+    assert.deepEqual(nextAttempt(inputs, [primary, fallback.route!], { kind: "unavailable" }),
+      { action: "stop", reason: "fallback_used" });
   }
 });
 

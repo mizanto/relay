@@ -142,6 +142,7 @@ human_review = false
 row = 12
 label = "Explore a codebase"
 primary = { role = "ember", effort = "high" }
+primary_requires_provider = true
 fallback = [{ role = "terra", effort = "medium" }, { role = "sonnet", effort = "medium" }]
 escalation = [{ role = "sol", effort = "high" }]
 human_review = false

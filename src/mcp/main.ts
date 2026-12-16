@@ -26,9 +26,16 @@ function start() {
   const tools = relayTools({ policyPath, directory, host });
   const server = new McpServer({ name: "relay", version });
   let routeDescription = "Store a routing decision for an allowlisted T3 project and return its dispatch arguments when eligible.";
+  routeDescription += " Send either category or profile with complexity (simple, normal, or complex).";
   try {
-    const categories = Object.keys(readPolicy(policyPath).tasks);
+    const policy = readPolicy(policyPath);
+    const categories = Object.keys(policy.tasks);
     routeDescription += ` Valid category IDs: ${categories.join(", ")}.`;
+    const profiles = Object.entries(policy.profiles ?? {});
+    if (profiles.length > 0) {
+      routeDescription += "\nExperimental profiles:\n" + profiles.map(([name, { description, simple, normal, complex }]) =>
+        `${name}: ${description} (simple=${simple}, normal=${normal}, complex=${complex})`).join("\n");
+    }
   } catch {
     // Calls report invalid_policy if the policy is still unreadable.
   }

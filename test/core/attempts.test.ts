@@ -4,11 +4,11 @@ import { readPolicy } from "../../src/cli/policy-file.ts";
 import { nextAttempt } from "../../src/core/attempts.ts";
 import type { RouteContext } from "../../src/core/route.ts";
 import type { RouteSpec } from "../../src/core/policy.ts";
-import type { ResolvedRoute, RouteSource } from "../../src/core/types.ts";
+import type { CategoryRequest, ResolvedRoute, RouteSource } from "../../src/core/types.ts";
 
 const policy = readPolicy(new URL("../../config/policy.toml", import.meta.url));
 const now = Date.parse("2026-12-15T12:00:00Z");
-const base: RouteContext = {
+const base: RouteContext & { request: CategoryRequest } = {
   policy, now,
   request: { category: "routine_review", size: "normal", risk: "low", access: "read",
     needs: [], project: "/checkout", depth: 0 },

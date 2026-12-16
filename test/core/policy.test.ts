@@ -9,6 +9,20 @@ test("validates the portable policy", () => {
   assert.deepEqual(parsePolicy(policy), policy);
 });
 
+test("accepts a legacy category-only policy", () => {
+  const { profiles: _profiles, ...legacy } = policy;
+  assert.deepEqual(parsePolicy(legacy), legacy);
+});
+
+test("rejects a profile that refers to a missing task category", () => {
+  const input = {
+    ...policy,
+    profiles: { reviewer: { description: "Review work", simple: "routine_review",
+      normal: "missing_category", complex: "in_depth_review" } },
+  };
+  assert.throws(() => parsePolicy(input), { message: /profiles\.reviewer\.normal/ });
+});
+
 test("reports invalid references and hard limits with field paths", () => {
   const cases: Array<[string, (input: typeof policy) => void]> = [
     ["roles.sol.provider", (input) => { input.roles.sol!.provider = "unknown"; }],

@@ -4,11 +4,11 @@ import { test } from "node:test";
 import { readPolicy } from "../../src/cli/policy-file.ts";
 import { nextAttempt } from "../../src/core/attempts.ts";
 import { selectRoute } from "../../src/core/route.ts";
-import { availabilitySchema, catalogSchema, type Availability, type Catalog, type Decision, type Request } from "../../src/core/types.ts";
+import { availabilitySchema, catalogSchema, type Availability, type Catalog, type CategoryRequest, type Decision } from "../../src/core/types.ts";
 
 const policy = readPolicy(new URL("../../config/policy.toml", import.meta.url));
 const now = Date.parse("2026-12-15T12:00:00Z");
-const request: Request = {
+const request: CategoryRequest = {
   category: "routine_review", size: "normal", risk: "low", access: "read",
   needs: ["shell"], project: "/checkout", depth: 0,
 };
@@ -26,7 +26,7 @@ function catalog(): Catalog {
   };
 }
 
-function decide(overrides: Partial<Request> = {}, snapshot = catalog(), availability?: Availability): Decision {
+function decide(overrides: Partial<CategoryRequest> = {}, snapshot = catalog(), availability?: Availability): Decision {
   return selectRoute({ policy, request: { ...request, ...overrides }, catalog: snapshot, availability, now });
 }
 
@@ -73,8 +73,10 @@ test("all 36 categories preserve their routing and follow-up decisions from 0.2.
   assert.equal(Object.keys(policy.tasks).length, 36);
   const withGo = catalog();
   const withoutGo = { ...withGo, providers: withGo.providers.filter(({ provider }) => provider !== "opencode-go") };
+  // Keep the decision metadata at the baseline version so the digest compares routing behavior.
+  const baselineVersion = { ...policy, version: "2026-12-16.1" };
   const decisions = Object.keys(policy.tasks).map((category) => [withGo, withoutGo].map((snapshot) => {
-    const context = { policy, request: { ...request, category }, catalog: snapshot, now };
+    const context = { policy: baselineVersion, request: { ...request, category }, catalog: snapshot, now };
     const primary = selectRoute(context);
     assert.ok(primary.route);
     const unavailable = policy.roles[primary.route.role]!.model;
@@ -90,6 +92,72 @@ test("all 36 categories preserve their routing and follow-up decisions from 0.2.
   const digest = createHash("sha256").update(JSON.stringify(decisions)).digest("hex");
   // Captured from 0.2.0 before changing category validation.
   assert.equal(digest, "c84466ba0b010698adc23a597780047bb67aa495562e40ed3c06beee4dfb9dbf");
+});
+
+const profiles = {
+  "code-explorer": ["find_files_and_symbols", "explore_codebase", "analyze_dependencies"],
+  researcher: ["find_documentation", "analyze_documents", "analyze_documents"],
+  engineer: ["mechanical_changes", "implement_feature", "complex_refactoring"],
+  debugger: ["localized_fix", "debugging", "complex_debugging"],
+  reviewer: ["routine_review", "routine_review", "in_depth_review"],
+  architect: ["break_down_task", "design_component", "architecture"],
+  writer: ["write_commit_messages", "technical_documentation", "technical_documentation"],
+} as const;
+const complexities = ["simple", "normal", "complex"] as const;
+const { category: _category, ...sharedRequest } = request;
+
+for (const [profile, categories] of Object.entries(profiles)) {
+  for (const [index, category] of categories.entries()) {
+    const complexity = complexities[index]!;
+    test(`${profile} ${complexity} routes like ${category}`, () => {
+      const byCategory = { ...sharedRequest, category };
+      const byProfile = { ...sharedRequest, profile, complexity };
+      const snapshot = catalog();
+      const context = { policy, catalog: snapshot, now };
+      const primary = selectRoute({ ...context, request: byCategory });
+      assert.equal(primary.action, "delegate");
+      assert.ok(primary.route);
+      const { provider, model } = primary.route;
+      const reduced = { ...snapshot, providers: snapshot.providers.map((entry) => ({
+        ...entry, models: entry.models.filter((candidate) => candidate.model !== model),
+      })) };
+      const withoutOptionalProvider = { ...snapshot, providers: snapshot.providers.filter(
+        (entry) => entry.provider !== "opencode-go",
+      ) };
+      for (const overrides of [
+        {},
+        { catalog: reduced },
+        { catalog: withoutOptionalProvider },
+        { availability: { disabledUntil: { [provider]: now + 1 } } },
+      ]) {
+        assert.deepEqual(selectRoute({ ...context, ...overrides, request: byProfile }),
+          selectRoute({ ...context, ...overrides, request: byCategory }));
+      }
+      for (const overrides of [
+        { risk: "high" },
+        { independentFrom: provider },
+        { depth: 1 },
+        { manualSelection: true },
+        { size: "small", risk: "low" },
+      ]) {
+        assert.deepEqual(selectRoute({ ...context, request: { ...byProfile, ...overrides } }),
+          selectRoute({ ...context, request: { ...byCategory, ...overrides } }));
+      }
+      for (const kind of ["unavailable", "quality_failure"] as const) {
+        assert.deepEqual(nextAttempt({ ...context, request: byProfile }, [primary.route], { kind }),
+          nextAttempt({ ...context, request: byCategory }, [primary.route], { kind }));
+      }
+    });
+  }
+}
+
+test("a high-risk routine reviewer uses the in-depth review row", () => {
+  const context = { policy, catalog: catalog(), now };
+  const actual = selectRoute({ ...context,
+    request: { ...sharedRequest, profile: "reviewer", complexity: "normal", risk: "high" } });
+  assert.equal(actual.route?.role, policy.tasks.in_depth_review!.primary.role);
+  assert.deepEqual(actual, selectRoute({ ...context,
+    request: { ...sharedRequest, category: "in_depth_review", risk: "high" } }));
 });
 
 test("applies direct, depth, manual selection, risk, and independence rules", () => {
@@ -189,7 +257,7 @@ test("catalogs without the unused fields load and obsolete quota inputs are reje
 });
 
 test("honors a manual selection before size and category shortcuts but after depth", () => {
-  for (const overrides of [{ size: "small" }, { category: "another_task" }] satisfies Partial<Request>[]) {
+  for (const overrides of [{ size: "small" }, { category: "another_task" }] satisfies Partial<CategoryRequest>[]) {
     const result = decide({ ...overrides, manualSelection: true });
     assert.equal(result.action, "manual");
     assert.deepEqual(result.reasons, ["user_selected_route"]);

@@ -8,12 +8,12 @@ import { readHostConfig } from "../cli/host-config.ts";
 import { reportResult, reportSchema } from "../cli/report.ts";
 import { routeRequest } from "../cli/route.ts";
 import { decisionId, failureResult, readStatus } from "../cli/status.ts";
-import { requestSchema, type Request } from "../core/types.ts";
+import { projectSchema, type Request } from "../core/types.ts";
 
 type Settings = { policyPath: string; directory: string; host: string };
 
 export const reportInput = z.strictObject({ decisionId, report: z.union([reportSchema, t3ReportSchema]) });
-export const checkInput = z.strictObject({ project: requestSchema.shape.project.optional() });
+export const checkInput = z.strictObject({ project: projectSchema.optional() });
 export const statusInput = z.strictObject({});
 
 function canonical(path: string): string | undefined {

@@ -1,5 +1,5 @@
 import { effortRank, validatePolicy } from "./policy.ts";
-import { inspectCandidates, taskForRequest, type RouteContext } from "./route.ts";
+import { inspectCandidates, resolveRequest, taskForRequest, type RouteContext } from "./route.ts";
 import { requestSchema, type ResolvedRoute } from "./types.ts";
 
 export type Outcome = {
@@ -42,12 +42,13 @@ export function nextAttempt(
 
   const policy = validatePolicy(context.policy);
   if (!policy.success) return stop("invalid_policy");
-  const request = requestSchema.safeParse(context.request);
-  if (!request.success) return stop("invalid_request");
-  if (request.data.depth >= policy.data.limits.max_depth) return stop("depth_limit");
-  if (request.data.manualSelection) return stop("user_selected_route");
+  const checked = requestSchema.safeParse(context.request);
+  const request = checked.success && resolveRequest(policy.data, checked.data);
+  if (!request) return stop("invalid_request");
+  if (request.depth >= policy.data.limits.max_depth) return stop("depth_limit");
+  if (request.manualSelection) return stop("user_selected_route");
 
-  const task = taskForRequest(policy.data, request.data);
+  const task = taskForRequest(policy.data, request);
   if (!task) return stop("unknown_category");
 
   const lastRejected = outcome.kind === "dispatch_rejected" ? rejected.at(-1) : undefined;
@@ -73,7 +74,7 @@ export function nextAttempt(
         || (route.model === role.model && (route.cause === "model_unavailable" || route.effort === spec.effort))))) continue;
 
     const { routes, refresh } = inspectCandidates(
-      { ...context, policy: policy.data, request: request.data }, [{ ...spec, source }],
+      { ...context, policy: policy.data, request }, [{ ...spec, source }],
     );
     if (refresh) return { action: "refresh_catalog", reason: refresh };
     if (routes[0]) {

@@ -1,4 +1,46 @@
-version = "2026-12-16.1"
+version = "2026-12-16.2"
+
+[profiles.code-explorer]
+description = "Find answers in the repository"
+simple = "find_files_and_symbols"
+normal = "explore_codebase"
+complex = "analyze_dependencies"
+
+[profiles.researcher]
+description = "Find answers in documentation, articles, market data, or other sources outside the code"
+simple = "find_documentation"
+normal = "analyze_documents"
+complex = "analyze_documents"
+
+[profiles.engineer]
+description = "Change code or tests"
+simple = "mechanical_changes"
+normal = "implement_feature"
+complex = "complex_refactoring"
+
+[profiles.debugger]
+description = "Find the cause of a failure or fix it"
+simple = "localized_fix"
+normal = "debugging"
+complex = "complex_debugging"
+
+[profiles.reviewer]
+description = "Check someone else's work without editing it"
+simple = "routine_review"
+normal = "routine_review"
+complex = "in_depth_review"
+
+[profiles.architect]
+description = "Make a decision or plan that goes beyond collecting facts"
+simple = "break_down_task"
+normal = "design_component"
+complex = "architecture"
+
+[profiles.writer]
+description = "Write text for people"
+simple = "write_commit_messages"
+normal = "technical_documentation"
+complex = "technical_documentation"
 
 [limits]
 max_children = 2

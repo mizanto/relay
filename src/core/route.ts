@@ -1,6 +1,6 @@
 import { effortRank, validatePolicy, type Policy, type RouteSpec } from "./policy.ts";
 import {
-  CATALOG_LIFETIME, requestSchema, type Availability, type Catalog, type Decision, type Exclusion,
+  CATALOG_LIFETIME, requestSchema, type Availability, type Catalog, type CategoryRequest, type Decision, type Exclusion,
   type Request, type ResolvedRoute, type RouteSource,
 } from "./types.ts";
 
@@ -15,7 +15,14 @@ type Inputs = {
 export type RouteContext = Omit<Inputs, "policy" | "request"> & { policy: Policy; request: Request };
 export type Candidate = RouteSpec & { source: RouteSource };
 
-export function taskForRequest(policy: Policy, request: Request): Policy["tasks"][string] | undefined {
+export function resolveRequest(policy: Policy, request: Request): CategoryRequest | undefined {
+  if ("category" in request) return request;
+  const { profile, complexity, ...fields } = request;
+  if (!policy.profiles || !Object.hasOwn(policy.profiles, profile)) return undefined;
+  return { category: policy.profiles[profile]![complexity], ...fields };
+}
+
+export function taskForRequest(policy: Policy, request: CategoryRequest): Policy["tasks"][string] | undefined {
   if (!Object.hasOwn(policy.tasks, request.category)) return undefined;
   const task = policy.tasks[request.category];
   if (task?.row === 22 && request.risk === "high") {
@@ -99,7 +106,8 @@ export function selectRoute(inputs: Inputs): Decision {
     ({ action, reasons, excluded, policyVersion: policy.version });
   const checkedRequest = requestSchema.safeParse(inputs.request);
   if (!checkedRequest.success) return decide("stop", ["invalid_request"]);
-  const request = checkedRequest.data;
+  const request = resolveRequest(policy, checkedRequest.data);
+  if (!request) return decide("stop", ["invalid_request"]);
 
   if (request.depth >= policy.limits.max_depth) return decide("direct", ["depth_limit"]);
   if (request.manualSelection) return decide("manual", ["user_selected_route"]);

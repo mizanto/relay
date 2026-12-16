@@ -299,8 +299,8 @@ test("without dispatch arguments, a route is manual", () => {
   const hosts = { attestationDays: 30, allowedProjects: [root], instances: { i: { provider: "nobody", signIn: "subscription" as const,
     billing: "included_only" as const, verifiedAt: Date.now() - 1000 } } };
   const result = gateDelegation({ decision: { action: "delegate", route, reasons: ["primary"], excluded: [] }, hosts,
-    checkout: { id: "x", path: root, git: true }, request: requestSchema.parse({ category: "c", size: "normal", risk: "normal",
-      access: "read", needs: [], project: root, depth: 0 }), decisionId: "d", attempt: 1, isolation: "shared", now: Date.now() });
+    checkout: { id: "x", path: root, git: true }, request: { category: "c", size: "normal", risk: "normal",
+      access: "read", needs: [], project: root, depth: 0 }, decisionId: "d", attempt: 1, isolation: "shared", now: Date.now() });
   assert.deepEqual([result.decision.action, result.decision.reasons], ["manual", ["primary", "dispatch_unavailable"]]);
   assert.equal(result.dispatch, undefined);
 });

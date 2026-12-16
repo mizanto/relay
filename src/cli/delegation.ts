@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { buildDispatch, type Dispatch } from "../adapters/t3/dispatch.ts";
 import { applyBillingGate, type HostConfig } from "../core/billing.ts";
-import type { Catalog, Decision, Request } from "../core/types.ts";
+import type { Catalog, CategoryRequest, Decision } from "../core/types.ts";
 import type { Checkout } from "./checkout.ts";
 
 /**
@@ -26,7 +26,7 @@ export type Gated = { decision: Decision; dispatch?: Dispatch; preview?: true };
  * reserves nothing. A delegation carries the real dispatch and never a preview.
  */
 export function gateDelegation(input: {
-  decision: Decision; hosts: HostConfig; checkout: Checkout; request: Request; catalog?: Catalog;
+  decision: Decision; hosts: HostConfig; checkout: Checkout; request: CategoryRequest; catalog?: Catalog;
   decisionId: string; attempt: number; isolation: Dispatch["isolation"]; now: number;
 }): Gated {
   const { decision, hosts, checkout, request, catalog, decisionId, attempt, isolation, now } = input;

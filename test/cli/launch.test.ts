@@ -3,11 +3,11 @@ import { test } from "node:test";
 import { buildDispatch } from "../../src/adapters/t3/dispatch.ts";
 import type { Checkout } from "../../src/cli/checkout.ts";
 import { planLaunch } from "../../src/cli/launch.ts";
-import type { Request, ResolvedRoute } from "../../src/core/types.ts";
+import type { CategoryRequest, ResolvedRoute } from "../../src/core/types.ts";
 
 const git: Checkout = { id: "g", path: "/repo", git: true };
 const plain: Checkout = { id: "p", path: "/folder", git: false };
-const request = (access: "read" | "write", isolation?: "worktree"): Request =>
+const request = (access: "read" | "write", isolation?: "worktree"): CategoryRequest =>
   ({ category: "routine_review", size: "normal", risk: "low", access, needs: [], project: "/repo", depth: 0, isolation });
 const route: ResolvedRoute = { role: "sonnet", effort: "medium", source: "primary", provider: "anthropic",
   instance: "claude", model: "claude-sonnet-5-5" };

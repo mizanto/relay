@@ -2,7 +2,7 @@
 
 Draft for review • December 15, 2026 • [Architecture](README.md) · [Routing policy](policy.md) · [MVP plan](mvp.md) · [T3 Code research](t3.md)
 
-**Proposal.** Build Relay as a local command, `relay`, around a pure routing function. An agent running in a T3 thread describes the task by category and risk. Relay returns either "do it yourself" or ready-to-use arguments for T3's `delegate_task`. The agent dispatches the task, reports the outcome, and verifies the result. Relay has no background service, makes no network calls, and never sees the task text.
+**Proposal.** Build Relay as a local command, `relay`, around a pure routing function. An agent running in a T3 thread supplies the task classification and risk. Relay returns either "do it yourself" or ready-to-use arguments for T3's `delegate_task`. The agent dispatches the task, reports the outcome, and verifies the result. Relay has no background service, makes no network calls, and never sees the task text.
 
 **What this guarantees.** The same inputs always produce the same route, and every route Relay issues respects the policy limits. Whether the agent asks Relay, and whether it uses the answer, depends on the agent following its instructions. Relay does not manage launches or enforce routing outside its own offers.
 
@@ -106,6 +106,8 @@ The agent runs `relay route --json` and passes the request on stdin. The request
 }
 ```
 
+To try the experimental task roles, replace `"category": "routine_review"` with `"profile": "reviewer", "complexity": "normal"`. Supply exactly one classification form. Profile decisions include `profile` and the mapped `category` before any high-risk adjustment. Keep the original request for retry and failed-check reports. The profiles await the task 5.2 classification comparison. See [the task role table](README.md#task-roles).
+
 `independentFrom` names the author's provider and is set only when an independent opinion is required. `depth` is zero for a user's thread. Use `needs` for tools and the optional `inputs` array for formats such as `image`. Set `manualSelection` to preserve an explicit user choice and suppress an automated route.
 
 ```json
@@ -171,8 +173,8 @@ Agents in T3's restricted permission modes can use the [local stdio MCP server](
 
 The core applies these steps in order and records a reason for every exclusion.
 
-1. Validate the policy and request. Return `stop` if validation fails.
-2. Return `direct` when `depth` is greater than zero. Then return `manual` for an explicit user selection. For an unknown category, return `stop` with `unknown_category` and the valid policy IDs in `categories`. Correct the category and call Relay again. The MCP `relay_route` description lists the category IDs from the policy at server startup. For a valid category, return `direct` for a small, low-risk task that requires no independence.
+1. Validate the policy and request. Resolve a supplied profile and complexity to a category. An unknown profile returns an `invalid_request` stop as a request error and reserves no slot. The MCP `relay_route` description lists category IDs and profile mappings from the policy at startup.
+2. Return `direct` when `depth` is greater than zero. Then return `manual` for an explicit user selection. For an unknown category, return `stop` with `unknown_category` and the valid policy IDs in `categories`. Correct the category and call Relay again. For a valid category, return `direct` for a small, low-risk task that requires no independence.
 3. Load the category row. Change a high-risk routine review (No. 22) to an in-depth review (No. 23).
 4. Build the candidate list from the primary route and the ordered fallbacks. If the task sets `primary_requires_provider` and the primary's provider is absent from the routing catalog or disabled, use the first fallback as the primary. When independence is required, exclude the author's provider.
 5. Return `refresh_catalog` if the catalog is missing or stale. For a current catalog, apply policy limits and provider disables before checking each candidate in order. A candidate hidden by a shortened list triggers a refresh if no earlier candidate is eligible. Exclude candidates that are absent from the catalog or confirmed to lack a required effort, tool, or input type. For a required tool or input type whose catalog field is absent, keep the candidate and mark the resolved route with `unverified` containing `tools`, `inputs`, or both. This also applies to fallback and escalation routes.

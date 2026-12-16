@@ -65,9 +65,9 @@ The proposed paths below are for the planned solution. Clients need to be config
 
 ## Task roles
 
-**Status: proposed on December 16, 2026, not implemented.** Today a request must name one of the 36 categories. [Iteration 5 of the plan](../plans/2026-12-16-relay-simplification-and-opencode-go.md#iteration-5-task-roles) tests roles before any code is written for them.
+**Status.** Relay 0.3.0 accepts experimental task roles. They await the task 5.2 classification comparison in [Iteration 5 of the plan](../plans/2026-12-16-relay-simplification-and-opencode-go.md#iteration-5-task-roles).
 
-The caller will be able to send a task role and a complexity in place of a category. Relay maps the pair to one existing policy row, and everything after that stays the same: eligibility, fallback, escalation, billing, and reservations. Roles simplify the request. They don't replace the policy or remove safety state.
+The caller can send a task role as `profile` and supply `complexity` in place of `category`. Relay maps the pair to an existing policy row before applying eligibility, fallback, escalation, billing, and reservation rules.
 
 | Role | Use it when | Simple | Normal | Complex |
 |---|---|---|---|---|
@@ -88,7 +88,7 @@ The caller will be able to send a task role and a complexity in place of a categ
 - Set `risk` separately. High risk still turns a routine review into an in-depth one.
 - Set `independentFrom` separately. The `reviewer` role doesn't say who wrote the work.
 - Send a category in place of a role when a row fits better, such as screenshots, logs, data extraction, or SQL. A request names one or the other.
-- An unknown role or category is an error. It must never turn into `direct`.
+- An unknown profile is a request error and reserves no slot. Category requests follow the existing category validation order.
 
 **What the evidence supports.** When the 36 rows are grouped into five broad roles, a role alone can match the primary model and effort of at most 15 rows, so complexity is required. The table above contains the complete route of 30 rows: primary, fallback, escalation, and human review. The other six are data extraction, PR descriptions, Jira issues, images, verification of review findings, and architecture critique. Some of the 30 appear only under a role that a parent might not choose. For example, log analysis shares the simple `engineer` route. The count measures agreement with the policy, not quality. Confidence is low for 33 of the 36 rows, and no trial has yet shown how well a parent classifies tasks.
 

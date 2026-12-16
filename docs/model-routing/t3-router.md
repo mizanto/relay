@@ -150,7 +150,7 @@ The agent adds `task` and `title` to `dispatch`, then calls `delegate_task`. Ins
 | `delegate` | Call `delegate_task` with the supplied arguments unchanged |
 | `refresh_catalog` | Read the live T3 catalog, import it, and repeat the request |
 | `manual` | Show the recommendation to the user. Relay can't confirm that automatic execution is allowed |
-| `stop` | Save a checkpoint and explain the block or request human review |
+| `stop` | Explain the block, or hand off manually with a short summary of the task state, or request human review |
 
 ### Running the local router
 
@@ -209,7 +209,7 @@ A stored catalog avoids repeating this output for every task. Since the agent co
 
 ## Dispatch and outcomes
 
-For writes, send `kind: "started"` after confirming the launch, then report the outcome. For reads, send one final report after verifying the outcome. Skip progress reports. Relay still accepts them for running tasks. Use `relay report <decisionId>` with a JSON object on stdin, or use `relay_report` over MCP.
+For writes, send `kind: "started"` after confirming the launch, then report the outcome. For reads, send one final report after verifying the outcome. Skip progress reports. Relay still accepts them for running tasks. After the child finishes, call `task_status` (the `delegate_task` response has `executedModel: null` while the child is `starting`, and the completion message may omit the model), then report `t3_result` with `result.status`, `result.executedModel` as returned, and `check`. If the model is still null, send the null and record it as unobserved. A plain `passed` report carries no model, so a substituted model goes undetected. Use `relay report <decisionId>` with a JSON object on stdin, or use `relay_report` over MCP.
 
 Each active decision starts with attempt number 1. Submit `sequence: 1` for the first report and increment the sequence by one per accepted report. Include the current `attempt` on every report. A newly offered route advances the attempt number. When an offer or a launch held as `unknown` from an offer receives `passed`, `quality_failure`, `unavailable`, or `model_mismatch`, Relay records the start and applies the outcome in one transaction. The usual checkout fingerprint check still applies.
 

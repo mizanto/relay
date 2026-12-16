@@ -6,10 +6,10 @@ One row per delegated task. No task text or account data. These rows count towar
 
 | Task | Category | Expected route | Actual route | Observed model | First check passed | Escalations | Relay calls | Manual interventions | Elapsed |
 |---|---|---|---|---|---|---|---|---|---|
-| 1.1 | technical_documentation | Terra Medium | Terra Medium | unknown | yes | 0 | route, started, passed | 0 | unknown |
-| 1.2 | mechanical_changes | Terra Medium | Terra Medium | unknown | yes | 0 | route, started, passed | 0 | unknown |
-| 1.3 | localized_fix | Sol Low | Sol Low | unknown | yes | 0 | route, started, passed | 0 | unknown |
-| 1.4 | implement_feature | Sol Medium | Sol Medium | unknown | yes | 0 | route, started, passed | 0 | unknown |
-| Review | routine_review (independent of OpenAI) | Sonnet Medium | Sonnet Medium | unknown | yes | 0 | route, started, passed | 0 | unknown |
+| 1.1 | technical_documentation | Terra Medium | Terra Medium | gpt-6.1-terra | yes | 0 | route, started, passed | 0 | 2m42s |
+| 1.2 | mechanical_changes | Terra Medium | Terra Medium | gpt-6.1-terra | yes | 0 | route, started, passed | 0 | 2m31s |
+| 1.3 | localized_fix | Sol Low | Sol Low | gpt-6.2-sol | yes | 0 | route, started, passed | 0 | 3m46s |
+| 1.4 | implement_feature | Sol Medium | Sol Medium | gpt-6.2-sol | yes | 0 | route, started, passed | 0 | 3m45s |
+| Review | routine_review (independent of OpenAI) | Sonnet Medium | Sonnet Medium | claude-sonnet-5-5 | yes | 0 | route, started, passed | 0 | 2m32s |
 
-`observedModel` is unknown: the child results carried no `executedModel`, and the parent did not pass one in its reports.
+Observed model and elapsed time come from the local Codex and Claude session logs, not from Relay. Relay did not receive the model: the parent sent a plain `passed` report without calling `task_status`, so no `executedModel` reached the model check, and the `starting` response from `delegate_task` always has `executedModel: null`. From the next run, the parent follows the `t3_result` rule in [the setup guide](t3-setup.md).

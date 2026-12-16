@@ -78,7 +78,7 @@ The current T3 (0.1.16) and the installed Relay 0.1.0 execute this plan, so the 
 1. Call `relay_route` with the task's `Route` values, `size: "normal"`, `needs: ["shell"]`, `depth: 0`, and the checkout root. Compare the answer with the expected route. If they differ, record it and follow Relay's answer, not the table.
 2. On `delegate`, call `delegate_task` with the arguments unchanged plus the brief below. Report `started`.
 3. Don't edit, commit, or start other work in the checkout while the child runs. Two writers would conflict, and a change during a review invalidates its fingerprint.
-4. When the child finishes, read the diff, run the task's check and `npm run check` yourself, and only then report the T3 result with `check: "passed"` or `check: "failed"`. A failed check also needs the original `request`. Follow Relay's escalation and send only the unresolved part.
+4. When the child finishes, read the diff, run the task's check and `npm run check` yourself. Then call `task_status` for the child, because the completion message may not carry the executed model, and the `starting` response always has `executedModel: null`. Report `kind: "t3_result"` with `result.status`, `result.executedModel` exactly as `task_status` returned it, and `check: "passed"` or `check: "failed"`. If `task_status` still returns null, send the null anyway and record the model as `unobserved` in the scorecard. A plain `passed` report carries no model, so Relay can't detect a substitution. A failed check also needs the original `request`. Follow Relay's escalation and send only the unresolved part.
 5. After the report is accepted, commit the task, tick its checkbox, and add a scorecard row.
 
 **Brief for a child**

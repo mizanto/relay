@@ -1,9 +1,9 @@
 # Simplify Relay and add OpenCode Go
 
-- **Status:** Approved on 2026-12-16. Iteration 1 is ready to start
+- **Status:** Approved on 2026-12-16. Iteration 1 is complete and merged. Iteration 2 is next
 - **Created:** 2026-12-16
 - **Baseline:** `main` at `66adaa8`. The installed Relay 0.1.0 is byte-identical to a build of this commit, and `npm run check` passes on it
-- **Branches:** `refactor/relay-scope` for iteration 1, `feat/opencode-go` for iterations 2 and 3
+- **Branch:** `main`. The user chose to commit there directly from iteration 2 on. Iteration 1 was fast-forwarded from `refactor/relay-scope`. Pushing is a separate decision
 - **Replaces:** the delivery order in [the joint proposal](2026-12-16-routing-and-go.md) and the sequence in [the Go pilot](../model-routing/opencode-go/pilot.md#delivery-sequence). Their research stays as the evidence base
 
 ## Goal
@@ -83,7 +83,7 @@ The current T3 (0.1.16) and the installed Relay 0.1.0 execute this plan, so the 
 
 **Brief for a child**
 
-> Work in the current checkout on branch `<branch>`. Read `AGENTS.md`, then "Decisions" and task `<number>` in `docs/plans/2026-12-16-relay-simplification-and-opencode-go.md`. Do only that task. Write the tests first. Use graft to find code. Run `npm run check`. Don't commit, don't delegate, don't edit the plan, and don't read or change anything under `~/.config/model-routing` or `~/.local`. If the code contradicts the task, stop and say so. Return the changed files, the check result, and open questions in under 200 words.
+> Work in the current checkout on `main`. Read `AGENTS.md`, then "Decisions" and task `<number>` in `docs/plans/2026-12-16-relay-simplification-and-opencode-go.md`. Do only that task. Write the tests first. Use graft to find code. Run `npm run check`. Don't commit, don't delegate, don't edit the plan, and don't read or change anything under `~/.config/model-routing` or `~/.local`. If the code contradicts the task, stop and say so. Return the changed files, the check result, and open questions in under 200 words.
 
 **If routing fails.** For `manual`, `stop`, or an unavailable tool, record the reason and do the task in the parent thread if that is safe. Never edit the installed Relay, its policy, or its state to get past a refusal. Release a slot only after confirming that its child stopped.
 
@@ -176,9 +176,9 @@ Stop here if any answer is no. Iteration 1 stands alone, and no adapter is writt
   - Change: Add provider `opencode-go` and role `ember` (`opencode-go/muse-ember-1.1`, at most `high`). Set row 12 to Ember High, with fallbacks Terra Medium then Sonnet Medium, and keep the Sol High escalation. Write the fallback cell as `Terra M or Sonnet M`, which the parity parser already accepts. Change the expected model count from seven to eight. Set a new policy version and package version 0.2.0.
   - Verify: Parity passes for 36 rows and eight models. With Go absent, all 36 selected routes equal the previous policy's. With Go present, only row 12 changes. An unavailable Ember leads to Terra once, and a failed check leads to Sol High.
 
-**Finish:** Delegate an `in_depth_review` (read, high risk, `independentFrom: "openai"`, expected Opus Medium) of the branch. Ask for any path that can launch Go without all three conditions, reach a metered model, or change a two-provider route. Resolve confirmed findings before gate 2.
+**Finish:** Delegate an `in_depth_review` (read, high risk, `independentFrom: "openai"`, expected Opus Medium) of every commit since the start of iteration 2. Give the reviewer the exact base commit. Ask for any path that can launch Go without all three conditions, reach a metered model, or change a two-provider route. Resolve confirmed findings before gate 2.
 
-**Rollback:** Revert the branch. Nothing is enabled.
+**Rollback:** Revert this iteration's commits. Nothing is enabled.
 
 ## Gate 2: Install and enable (user)
 
@@ -287,3 +287,4 @@ None block the start. Gate 2 still needs approval for each user-level change, an
 - 2026-12-16. The user approved the plan. This checkout was added to `allowed_projects`, with the previous file kept as `hosts.toml.bak-2026-12-16`. The plan and research were committed to `refactor/relay-scope`.
 - 2026-12-16. Iteration 1 ran through T3 with the installed Relay 0.1.0: four implementation children (Terra Medium, Terra Medium, Sol Low, Sol Medium) and one review child (Sonnet Medium). All routes matched the plan. The catalog was missing and was imported by the parent. Auto mode twice gave no verdict on a `relay_route` call batched with a commit, and the call was resent alone. The review found no bug. Its gaps are noted in the scorecard thread and not fixed.
 - 2026-12-16. Follow-up fixes to iteration 1: the report rule now requires `task_status` and `t3_result`, three tests were added, the credential-leak test was rebuilt, the scorecard models were filled from session logs, and the checkpoint advice was removed. One Sol Medium review child (independent of Anthropic) found three issues: a reader test that didn't prove the offer was held, a credential test that ignored `report` stderr, and a setup snippet without the `request` needed for a failed check. All three were reproduced by reading the code, then fixed. Relay confirmed the observed model for this child.
+- 2026-12-16. Iteration 1 was checked independently and fast-forwarded into `main`. Codex and Claude session logs confirm the model of all six children. Eight deliberate code faults in a scratch copy were each caught by the tests. Six of the 12 child tasks are used, and iteration 2 needs four.

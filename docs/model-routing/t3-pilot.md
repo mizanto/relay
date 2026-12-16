@@ -11,7 +11,7 @@ One row per delegated task. No task text or account data. These rows count towar
 | 1.3 | localized_fix | Sol Low | Sol Low | gpt-6.2-sol | yes | 0 | route, started, passed | 0 | 3m46s |
 | 1.4 | implement_feature | Sol Medium | Sol Medium | gpt-6.2-sol | yes | 0 | route, started, passed | 0 | 3m45s |
 | Review | routine_review (independent of OpenAI) | Sonnet Medium | Sonnet Medium | claude-sonnet-5-5 | yes | 0 | route, started, passed | 0 | 2m32s |
-| Fixes review | routine_review (independent of Anthropic) | Sol Medium | Sol Medium | gpt-6.2-sol (confirmed by Relay) | yes | 0 | route, started, t3_result | 0 | unknown |
+| Fixes review | routine_review (independent of Anthropic) | Sol Medium | Sol Medium | gpt-6.2-sol (confirmed by Relay) | yes | 0 | route, started, t3_result | 0 | 2m08s |
 
 Observed model and elapsed time come from the local Codex and Claude session logs, not from Relay. Relay did not receive the model: the parent sent a plain `passed` report without calling `task_status`, so no `executedModel` reached the model check, and the `starting` response from `delegate_task` always has `executedModel: null`. From the next run, the parent follows the `t3_result` rule in [the setup guide](t3-setup.md).
 

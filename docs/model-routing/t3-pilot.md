@@ -74,6 +74,10 @@ The parent was Claude Sonnet Medium, with both threads in `auto`, and the child 
 
 In all four runs `observedModel` was `unobserved` because T3 returned `executedModel: null`. The local OpenCode database shows `opencode-go/muse-ember-1.1` with variant `high`. The Go request log for 2026-12-16 17:00–20:14 UTC lists 183 requests, all on the Go product, with no model substitution. Ember tokens match the local database. Ember made 8, 13, 13, and 8 requests across the four runs, costing $0.0035, $0.0053, $0.0079, and $0.0031. Ember totaled $0.0197, Flash $0.2034, and both together $0.2232. Five `gpt-6-luna` requests, one in each Flash session, were rejected with 403 and no charge; they were probably the title generator. Ember sessions had none. Two Flash requests ended with 429 after seven attempts. The user reported a balance of 0 with token purchase off; readings of the three windows before and after were not recorded. Accepted deviations: one Claude parent, one Codex parent, and two Flash parents instead of two Claude and one Codex; and the local OpenCode database and Go request log accepted instead of `confirmed`.
 
+### Permission requests while closing 3.1
+
+A Flash parent in OpenCode in `auto` mode made 13 permission requests while closing 3.1: 8 for `shell` and 5 for `edit`. All completed, and individual requests waited up to three minutes. A permission request from a child task remains unverified, so the rule in 3.2 stays.
+
 ## Iteration 5 of the simplification plan
 
 | Task | Category | Expected route | Actual route | observedModel | Check passed | Escalations | Relay calls | Manual interventions | Elapsed |
@@ -83,5 +87,15 @@ In all four runs `observedModel` was `unobserved` because T3 returned `executedM
 | 5.3 | implement_feature | Sol Medium | Sol Medium (`gpt-6.2-sol`) | confirmed | yes | 0 | route, started, t3_result | 0 | 7.5 min |
 | 5.3 review | routine_review, high risk (independent of OpenAI) | Opus Medium | Opus Medium (`claude-opus-5-5`) | confirmed | yes | 0 | route, t3_result | 0 | 3.0 min |
 | 5.3 branch review | routine_review, high risk (independent of Anthropic) | Astra Medium | Astra Medium (`gpt-6.3-astra`) | confirmed | yes | 0 | route, t3_result | 0 | 1.0 min |
+| 0.4.0 removal | implement_feature | Sol Medium | Sol Medium (`gpt-6.2-sol`) | confirmed | yes | 0 | route, started, t3_result | 0 | unknown |
+| 0.4.0 review | routine_review (independent of OpenAI) | Sonnet Medium | Sonnet Medium (`claude-sonnet-5-5`) | confirmed | yes | 0 | route, started, t3_result | 0 | unknown |
 
-Elapsed times are child task runtimes from T3. Task 5.1 was delegated through the Relay MCP route from OpenCode. Relay confirmed the executed model and reported no occupied slots after the result report. The 5.1 review found no defects. Task 5.3 ran on branch `feat/task-roles` before the 5.2 comparison by the user's deliberate exception; roles stay experimental until that comparison is recorded. The 5.3 review found no defects. The 5.3 branch review covered `fd8276c` and the commits after it, was confirmed by Relay, and found one documentation issue: `docs/model-routing/policy.md` described profiles without a version limit. The parent reproduced and fixed it for Relay 0.3.0 and later. The reviewer did not modify files or run the full test suite.
+Elapsed times are child task runtimes from T3. Task 5.1 was delegated through the Relay MCP route from OpenCode. Relay confirmed the executed model and reported no occupied slots after the result report. The 5.1 review found no defects. Task 5.3 ran on branch `feat/task-roles` before the 5.2 comparison by the user's deliberate exception; roles stayed experimental until that comparison was recorded below, and Relay 0.4.0 removed them. The 5.3 review found no defects. The 5.3 branch review covered `fd8276c` and the commits after it, was confirmed by Relay, and found one documentation issue: `docs/model-routing/policy.md` described profiles without a version limit. The parent reproduced and fixed it for Relay 0.3.0 and later. The reviewer did not modify files or run the full test suite.
+
+### Task 5.2 classification comparison
+
+The comparison used 12 tasks in four new T3 threads, one run each, with GPT-6.2 Sol Medium and Claude Sonnet 5.5 Medium parents, without tools and without child tasks. The user approved the acceptable rows in advance.
+
+Categories were accepted 22 of 24 times: Codex 11/12 and Claude 11/12. Roles were accepted 23 of 24 times: Codex 12/12 and Claude 11/12. No complexity was rated too low. The errors were: Codex found no category for outside research (expected row 10); Claude chose row 24 instead of 22; Claude chose `engineer` simple for data extraction (expected row 3 or 25).
+
+Roles had descriptions and a rule for choosing complexity; categories had only IDs. A difference of one answer proves nothing. The user decided to remove task roles, and Relay 0.4.0 implements that decision. The `0.4.0 removal` and `0.4.0 review` rows above cover that work; elapsed times were not recorded.

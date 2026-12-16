@@ -106,8 +106,6 @@ The agent runs `relay route --json` and passes the request on stdin. The request
 }
 ```
 
-To try the experimental task roles, replace `"category": "routine_review"` with `"profile": "reviewer", "complexity": "normal"`. Supply exactly one classification form. The MCP schema lists `category`, `profile`, and `complexity` as optional fields of one object, because some clients reject a tool whose root schema is a union. Relay rejects a missing or mixed form before routing. Profile decisions include `profile` and the mapped `category` before any high-risk adjustment. Keep the original request for retry and failed-check reports. The profiles await the task 5.2 classification comparison. See [the task role table](README.md#task-roles).
-
 `independentFrom` names the author's provider and is set only when an independent opinion is required. `depth` is zero for a user's thread. Use `needs` for tools and the optional `inputs` array for formats such as `image`. Set `manualSelection` to preserve an explicit user choice and suppress an automated route.
 
 ```json
@@ -173,7 +171,7 @@ Agents in T3's restricted permission modes can use the [local stdio MCP server](
 
 The core applies these steps in order and records a reason for every exclusion.
 
-1. Validate the policy and request. Resolve a supplied profile and complexity to a category. An unknown profile returns an `invalid_request` stop as a request error and reserves no slot. The MCP `relay_route` description lists category IDs and profile mappings from the policy at startup.
+1. Validate the policy and request. The request requires a `category`. The MCP `relay_route` description lists category IDs from the policy at startup.
 2. Return `direct` when `depth` is greater than zero. Then return `manual` for an explicit user selection. For an unknown category, return `stop` with `unknown_category` and the valid policy IDs in `categories`. Correct the category and call Relay again. For a valid category, return `direct` for a small, low-risk task that requires no independence.
 3. Load the category row. Change a high-risk routine review (No. 22) to an in-depth review (No. 23).
 4. Build the candidate list from the primary route and the ordered fallbacks. If the task sets `primary_requires_provider` and the primary's provider is absent from the routing catalog or disabled, use the first fallback as the primary. When independence is required, exclude the author's provider.

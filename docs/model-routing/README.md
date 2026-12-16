@@ -6,7 +6,7 @@ Research and proposed design • December 15, 2026 • for one user across all p
 
 **Limits of transparent routing.** None of the five standard interfaces has a confirmed universal user-level handler that can see an arbitrary task before the first model call and assign any provider, model and effort. Rules and tools can be made available globally. An adapter can control request parameters when it owns the run or receives the request before dispatch, as with Claude Code Mods. Server-side substitution or subsequent internal delegation may still fall outside its control. The full requirements are currently unattainable if both unchanged interfaces and enforced routing for every message are mandatory.
 
-[Codex and App Server verification](codex.md) · [Claude Code and subscription access](claude.md) · [T3 Code with source references](t3.md) · [36 categories and benchmarks](policy.md) · [Plan and evaluation criteria](mvp.md) · [T3 Code router design](t3-router.md) · [Task roles](#task-roles)
+[Codex and App Server verification](codex.md) · [Claude Code and subscription access](claude.md) · [T3 Code with source references](t3.md) · [36 categories and benchmarks](policy.md) · [Plan and evaluation criteria](mvp.md) · [T3 Code router design](t3-router.md) · [Task roles decision](#task-roles)
 
 [Proposed responsibility boundaries](scope-review.md) · [Joint routing and Go migration plan](../plans/2026-12-16-routing-and-go.md)
 
@@ -65,46 +65,11 @@ The proposed paths below are for the planned solution. Clients need to be config
 
 ## Task roles
 
-**Status.** Relay 0.3.0 accepts experimental task roles. They await the task 5.2 classification comparison in [Iteration 5 of the plan](../plans/2026-12-16-relay-simplification-and-opencode-go.md#iteration-5-task-roles).
+**Decision.** Relay 0.4.0 removed task roles. Relay 0.3.0 had added experimental task roles: a caller could send `profile` and `complexity` in place of `category`, and Relay mapped the pair to one of the 36 policy rows.
 
-The caller can send a task role as `profile` and supply `complexity` in place of `category`. Relay maps the pair to an existing policy row before applying eligibility, fallback, escalation, billing, and reservation rules.
+Task 5.2 compared both forms on 12 tasks, with acceptable rows approved in advance by the user. Four new T3 threads ran once each, with GPT-6.2 Sol Medium and Claude Sonnet 5.5 Medium parents, without tools or child tasks. Categories were accepted 22 of 24 times (Codex 11/12, Claude 11/12); roles 23 of 24 times (Codex 12/12, Claude 11/12). No complexity was rated too low. Roles had descriptions and a complexity rule, while categories had only IDs, and a difference of one answer proves nothing.
 
-| Role | Use it when | Simple | Normal | Complex |
-|---|---|---|---|---|
-| `code-explorer` | The answer is in the repository | `find_files_and_symbols` (1) | `explore_codebase` (12) | `analyze_dependencies` (13) |
-| `researcher` | The answer is in documentation, articles, market data, or other sources outside the code | `find_documentation` (2) | `analyze_documents` (10) | `analyze_documents` (10) |
-| `engineer` | Code or tests need to change | `mechanical_changes` (14) | `implement_feature` (20) | `complex_refactoring` (21) |
-| `debugger` | Something fails and the cause or fix is needed | `localized_fix` (16) | `debugging` (26) | `complex_debugging` (27) |
-| `reviewer` | Someone else's result needs checking, with no edits | `routine_review` (22) | `routine_review` (22) | `in_depth_review` (23) |
-| `architect` | A decision or plan is needed, beyond collecting facts | `break_down_task` (30) | `design_component` (31) | `architecture` (32) |
-| `writer` | The result is text for people | `write_commit_messages` (4) | `technical_documentation` (9) | `technical_documentation` (9) |
-
-**Where roles live.** Each role is a `[profiles.<name>]` entry in `policy.toml` with a description and three category IDs. The name `profiles` avoids a clash with `[roles.*]`, which already holds models. The MCP server reads the profiles at startup and lists them in the `relay_route` schema, so instruction files don't need a copy. Prompts, tools, and permissions stay in the brief, skill, or native agent.
-
-**Who classifies.** The parent chooses the role, complexity, and risk, because it has the task and its context. Relay never sees the task text and makes no model call to classify it. These rules limit mistakes:
-
-- Choose `normal` when unsure. `complex` means the work crosses several components, is hard to reverse, or has no clear way to check it.
-- Split a task that needs both code and outside sources, and let the parent combine the results.
-- Set `risk` separately. High risk still turns a routine review into an in-depth one.
-- Set `independentFrom` separately. The `reviewer` role doesn't say who wrote the work.
-- Send a category in place of a role when a row fits better, such as screenshots, logs, data extraction, or SQL. A request names one or the other.
-- An unknown profile is a request error and reserves no slot. Category requests follow the existing category validation order.
-
-**What the evidence supports.** When the 36 rows are grouped into five broad roles, a role alone can match the primary model and effort of at most 15 rows, so complexity is required. The table above contains the complete route of 30 rows: primary, fallback, escalation, and human review. The other six are data extraction, PR descriptions, Jira issues, images, verification of review findings, and architecture critique. Some of the 30 appear only under a role that a parent might not choose. For example, log analysis shares the simple `engineer` route. The count measures agreement with the policy, not quality. Confidence is low for 33 of the 36 rows, and no trial has yet shown how well a parent classifies tasks.
-
-**When to add a role.** It must change the route in at least one cell, and a parent must be able to tell it apart from the others. Testing, security review, and planning reuse existing routes. Product research has no policy row of its own, so it stays in `researcher` until trials support a different model. Complex outside research has the same gap and starts on the normal route.
-
-### Roles and native agents
-
-Native agents could supply the role by name, but they can't replace T3 delegation. A native child stays with its parent's provider, so cross-provider fallback and independent review need `delegate_task`.
-
-| Launch path | What can be changed at launch | Consequence |
-|---|---|---|
-| Claude Code `Agent` | A Mod can read the agent type and set the model in [`agent.spawn`](https://code.claude.com/docs/en/plugins/mods/reference#subagent-starts). That event has no documented effort field, so effort needs `turn.step`. If the Mod fails before passing the event on, Claude Code skips it | Anthropic only, and a failure leaves the launch unrouted |
-| Codex subagent | A model in the [agent file](https://learn.chatgpt.com/docs/agent-configuration/subagents) overrides the launch call. Replacing the model of `spawn_agent` from a [hook](https://learn.chatgpt.com/docs/hooks) isn't documented | Roles would be static and limited to the parent's provider |
-| T3 `delegate_task` | The parent sends the full target. Its own `role` field has no documented effect on the model, and the [contract](https://github.com/pingdotgg/t3code/blob/d935d28541c675ff3f28fe69c7f2470c747eb767/packages/contracts/src/orchestratorMcp.ts#L193-L225) shows no launch hook | The only one of these paths that can change provider |
-
-If parents bypass Relay, a client hook could refuse a `delegate_task` call that doesn't match a stored offer. It should check the call, not rewrite it. In a Claude Code Desktop session on December 16, auto mode gave no verdict on several calls that a hook had rewritten, so they didn't run. Whether such a hook fires for `delegate_task` in both clients under T3 is unverified. No hook can make a parent delegate.
+Task 5.1 had already solved the original problem by returning `stop` with the category list for an unknown category. Accuracy was the same, categories are still needed for six rows, and the second request form complicates the schema, instructions and support. Return to roles only if own agents with roles appear or parents start often choosing the wrong category. See [task 5.2 and the decision](../plans/2026-12-16-relay-simplification-and-opencode-go.md#iteration-5-task-roles).
 
 ## Accounting for subscriptions
 

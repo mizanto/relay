@@ -2,7 +2,7 @@
 
 Draft for discussion, December 15, 2026. Use this policy when choosing an executor for a new task or selecting a model for an already authorized agent. Applying the table leaves the active chat on its current model. For search, formatting, and short writing tasks, start with the current executor's tools and context. Make a separate request only if it saves work or provides a needed independent check.
 
-Relay 0.3.0 and later accept one of the 36 category IDs or an experimental task profile with `simple`, `normal`, or `complex` complexity. Earlier versions accept only category IDs. Each profile maps to these same policy rows. The profiles await the task 5.2 classification comparison. See the [task roles and mappings](README.md#task-roles).
+Relay accepts one of the 36 category IDs. See the [decision to remove task roles](README.md#task-roles).
 
 ## Models covered
 

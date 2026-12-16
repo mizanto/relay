@@ -59,14 +59,12 @@ Back up each instruction file, show the proposed diff, and get approval before e
 
 In T3 Code, handle small tasks in the current thread. Before delegating a separate task, call the Relay MCP tool `relay_route` with the absolute checkout root. Honor explicit user model choices and project permissions.
 
-- Send one `category` ID or try an experimental `profile` with `complexity` set to `simple`, `normal`, or `complex`. Use the tool description for available profiles and choose risk and independence separately. The profiles await the task 5.2 classification comparison.
+- Send one `category` ID. The tool description lists them and explains the ones that are easy to confuse. Choose risk and independence separately.
 - For `delegate`, pass the supplied dispatch arguments unchanged to `delegate_task`. Use the decision ID with `relay_report`. For writes, report `started` after confirming the launch, then report the outcome. For reads, send one final report. Verify the result, then call `task_status` for the child, because the completion message may not carry the executed model. Report `t3_result` with `result.status`, `result.executedModel` exactly as `task_status` returned it (send null if it is null, and note the model as unobserved), and `check`. A failed check also needs the original `request`, or Relay answers `request_required` and records nothing. A plain `passed` report carries no model, so Relay can't detect a substitution. Skip progress reports. To decline a proposed attempt, report kind `cancelled` with the next sequence and that attempt number to free the slot.
 - For `stop` with `unknown_category`, correct the category using the returned `categories` list and call `relay_route` again.
 - For `direct`, work in the current thread. For `manual`, show the recommendation. For other `stop` decisions, follow the stated reason and pause delegation. For `refresh_catalog`, ask for a catalog refresh before retrying.
 - If the Relay tools are unavailable, continue in the current thread within its permissions and say routing was skipped.
 ```
-
-The bullet about `profile` requires Relay 0.3.0 and policy version 2026-12-16.2. For earlier Relay versions, skip that bullet when installing the instruction.
 
 In fresh T3 test threads, ask Codex and Claude to identify the instruction already loaded and confirm the two tools are visible. Keep the question free of the heading and tool names so the reply can demonstrate that each client loaded the rule.
 
@@ -77,7 +75,7 @@ Import the T3 catalog from your own shell with `relay catalog import` before usi
 | Tool | Arguments |
 |---|---|
 | `relay_check` | Optional absolute `project` |
-| `relay_route` | The same request object that `relay route` reads from stdin, with `category` or `profile` and `complexity` |
+| `relay_route` | The same request object that `relay route` reads from stdin |
 | `relay_report` | `decisionId` and `report`, with the same report object the CLI reads from stdin |
 | `relay_status` | Empty object |
 
@@ -89,6 +87,6 @@ Open new test threads in T3. Check that both Codex permission modes (`auto-accep
 
 Install updates to a separate versioned directory and point both settings entries at the new build. Restart the clients to reconnect. To roll back a test installation, restore the original settings files from their backups after stopping the clients. If other settings changed during the pilot, remove only the Relay entries or change them back to the previous install path.
 
-For the profile policy update, close open decisions, point both clients at Relay 0.3.0 or later, and restart them before installing a policy with `[profiles.*]`. Earlier builds reject that section. See the [installation order in the migration plan](../plans/2026-12-16-relay-simplification-and-opencode-go.md#delivery-order).
+To move from Relay 0.3.0 to 0.4.0, first close open decisions. Install the policy without `[profiles.*]`; Relay 0.3.0 reads it too. Update the instructions to the category-only rule. Then point all clients at Relay 0.4.0 and restart them. Relay 0.4.0 rejects a policy with `[profiles.*]`. Rolling back to 0.3.0 needs no policy change.
 
 To update the instruction, review and replace the same section in both files, then use fresh threads to verify it. To roll back the instruction, restore the original files from their backups if they have no intervening edits. Otherwise, remove the appended section and its leading blank line while preserving the other edits.

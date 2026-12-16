@@ -39,8 +39,10 @@ The first 2.3 check found nine fixture failures after Ember entered the shipped 
 
 T3 returned `executedModel: null` for the finished OpenCode child, so Relay could not check the model. The local OpenCode session database shows `opencode-go/muse-ember-1.1` with variant `high` on every assistant message of the child. The parent's session shows only `opencode-go/deepseek-v4.1-flash` with `high`. No other OpenCode session was created during the run. T3's own title and summary requests are not covered by this evidence.
 
+The request log exported from the Go console covers the whole run: 21 requests, all on the Go product and path, with no model substitution. Token totals match both local sessions exactly. One request in the parent's session asked Go for `gpt-6-luna` and was refused with 403, because that model is disabled in the workspace. A small Flash request followed, so this was probably OpenCode's title helper. The local session database did not show the refused request, so it can't prove on its own that no other model was tried.
+
 Both sessions had full access, not the planned `auto` mode, so this run says nothing about approval pauses. The child used only read and search tools, and the checkout was unchanged.
 
 A check outside the parent thread confirmed Ember's path, line references, and the place of the fingerprint comparison. Ember described two transactions and missed a conditional third: when a report carries a `request` and the catalog comes from the state, the loader opens its own `withState` at `src/cli/report.ts:367` between them. The parent missed this too.
 
-The balance and usage windows before and after the run have not been recorded yet, so the billing check is open. OpenCode stores a cost of 0 for both sessions, which is not billing evidence.
+The log values the run at $0.0181 of Go usage: $0.0035 for Ember and $0.0146 for the Flash parent. No request used a non-Go product. The balance was not read before and after, but the user had confirmed that balance use and auto-recharge are off and that there is no spendable balance. OpenCode stores a cost of 0 for both sessions, so use the console log for later runs.

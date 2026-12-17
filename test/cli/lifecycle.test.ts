@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const entry = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
 const seed = fileURLToPath(new URL("../fixtures/active-decision.ts", import.meta.url));
 
-function fixture(t: TestContext, access = "write") {
+function fixture(t: TestContext, access = "write", reportTime?: number) {
   const temp = mkdtempSync(join(tmpdir(), "relay-lifecycle-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const project = join(temp, "checkout-private-path");
@@ -31,7 +31,7 @@ function fixture(t: TestContext, access = "write") {
   hosts("sample-openai", "sample-anthropic");
   const catalog = join(temp, "catalog.json");
   const snapshot = JSON.parse(readFileSync(new URL("../fixtures/catalog.json", import.meta.url), "utf8"));
-  writeFileSync(catalog, JSON.stringify({ ...snapshot, observedAt: Date.now() }));
+  writeFileSync(catalog, JSON.stringify({ ...snapshot, observedAt: reportTime ?? Date.now() }));
   const request = { category: "implement_feature", size: "normal", risk: "normal",
     access, needs: [], project, depth: 0 };
   const id = randomUUID();
@@ -40,7 +40,9 @@ function fixture(t: TestContext, access = "write") {
   assert.equal(JSON.parse(seeded).action, "delegate");
   const path = join(directory, "relay.sqlite");
   const cli = (args: string[], input?: unknown) => {
-    const result = spawnSync(process.execPath, [entry, ...args, "--state-dir", directory],
+    const clock = reportTime !== undefined && args[0] === "report"
+      ? ["--import", `data:text/javascript,Date.now=()=>${reportTime}`] : [];
+    const result = spawnSync(process.execPath, [...clock, entry, ...args, "--state-dir", directory],
       { encoding: "utf8", input: input === undefined ? undefined : JSON.stringify(input) });
     assert.ifError(result.error);
     return JSON.parse(result.stdout);
@@ -185,7 +187,9 @@ test("explicit provider disables replace the expiry, while reports can only exte
   const disable = (until: number) => f.cli([
     "provider", "disable", "openai", "--until", new Date(until).toISOString(), "--policy", f.policy,
   ]);
-  assert.equal(disable(now + 180_000).action, "disabled");
+  const manualExpiry = now + 365 * 24 * 60 * 60 * 1000;
+  assert.equal(disable(manualExpiry).action, "disabled");
+  assert.equal(f.cli(["status"]).disabledUntil.openai, manualExpiry);
   assert.equal(disable(now + 120_000).action, "disabled");
   assert.equal(f.cli(["status"]).disabledUntil.openai, now + 120_000);
 
@@ -302,6 +306,26 @@ test("invalid options wait for a catalog refresh without counting a launch", (t)
   assert.equal(f.sql("SELECT count(*) AS total FROM attempts")?.total, 0);
   assert.equal(f.cli(["status"]).slots.length, 0);
 });
+
+for (const [kind, fields, changePolicy] of [
+  ["cancelled", {}, false],
+  ["cancelled", {}, true],
+  ["t3_result", { result: { status: "cancelled" } }, true],
+] as const) {
+  test(`${kind} closes a pending refresh ${changePolicy ? "after a policy change" : "with the original policy"}`, (t) => {
+    const f = fixture(t);
+    assert.equal(f.report(1, 1, "invalid_request").action, "refresh_catalog");
+    if (changePolicy) {
+      writeFileSync(f.policy, readFileSync(f.policy, "utf8").replace(/^version = ".*"/m, 'version = "changed"'));
+    }
+    for (const other of ["started", "passed", "unknown", "permission_denied"]) {
+      assert.equal(f.report(2, 1, other).reason, "report_out_of_order");
+    }
+    assert.equal(f.report(2, 1, kind, fields).reason, "cancelled");
+    assert.equal(JSON.parse(f.sql("SELECT data FROM lifecycles")?.data as string).phase, "closed");
+    assert.deepEqual(f.cli(["status"]).slots, []);
+  });
+}
 
 test("an options rejection followed by a catalog that predates it stops", (t) => {
   const f = fixture(t);
@@ -577,6 +601,38 @@ test("an unknown T3 status holds the slot and stops", (t) => {
     { action: "stop", reason: "unknown_status", observedModel: "unobserved" });
   assert.equal(f.cli(["status"]).slots[0].phase, "held");
 });
+
+for (const [kind, fields] of [
+  ["dispatch_rejected", { cause: "provider_unavailable" }],
+  ["unavailable", { cause: "quota_exhausted", stopped: true }],
+  ["t3_failure", { failure: { code: "provider_unavailable" } }],
+  ["t3_result", { result: t3("failed"), cause: "quota_exhausted", stopped: true }],
+  ["t3_result", { result: t3("interrupted"), cause: "quota_exhausted", stopped: true }],
+] as const) {
+  const status = "result" in fields ? ` (${(fields.result as { status: string }).status})` : "";
+  test(`${kind}${status} rejects expiry beyond 35 days without consuming the report`, (t) => {
+    const now = Date.now();
+    const f = fixture(t, "write", now);
+    const limit = now + 35 * 24 * 60 * 60 * 1000;
+    const running = kind === "unavailable" || kind === "t3_result";
+    if (running) assert.equal(f.report(1, 1, "started").action, "wait");
+    const sequence = running ? 2 : 1;
+    const before = f.cli(["status"]);
+    const lifecycle = f.sql("SELECT data FROM lifecycles");
+    const attempts = f.sql("SELECT count(*) AS total FROM attempts");
+    const report = (until: number) => f.report(sequence, 1, kind, { ...fields, until, request: f.request });
+
+    assert.equal(report(limit + 1).reason, "invalid_disable_expiry");
+    const after = f.cli(["status"]);
+    assert.deepEqual(after.disabledUntil, {});
+    assert.deepEqual(after.slots, before.slots);
+    assert.deepEqual(f.sql("SELECT data FROM lifecycles"), lifecycle);
+    assert.deepEqual(f.sql("SELECT count(*) AS total FROM attempts"), attempts);
+    assert.equal(f.sql(`SELECT count(*) AS total FROM reports WHERE sequence = ${sequence}`)?.total, 0);
+    assert.equal(report(limit).route.source, "fallback");
+    assert.equal(f.cli(["status"]).disabledUntil.openai, limit);
+  });
+}
 
 test("T3 failures translate to rejections, permission stops, and holds", (t) => {
   const f = fixture(t);

@@ -56,7 +56,7 @@ function ordered(lifecycle: Lifecycle, kind: Report["kind"]): boolean {
     case "running":
       return !["started", "dispatch_rejected", "invalid_request", "catalog_refreshed"].includes(kind);
     case "refresh":
-      return kind === "catalog_refreshed";
+      return kind === "catalog_refreshed" || kind === "cancelled";
     case "held":
       return kind === "cancelled" || kind === "model_mismatch"
         || (lifecycle.hold === "unknown" && ["unavailable", "passed", "quality_failure", "permission_denied"].includes(kind))
@@ -300,7 +300,10 @@ function processReport(directory: string, id: string, report: Report, loadContex
         || lifecycle.sequence !== snapshot.lifecycle.sequence || slot.checkoutId !== snapshot.slot.checkoutId
         || slot.path !== snapshot.slot.path) return stop("report_out_of_order");
     const now = Date.now();
-    if ("until" in report && report.until <= now) return stop("invalid_disable_expiry");
+    const maxDisableExpiry = now + 35 * 24 * 60 * 60 * 1000;
+    if ("until" in report && (report.until <= now || report.until > maxDisableExpiry)) {
+      return stop("invalid_disable_expiry");
+    }
     if (context && "request" in report) {
       // Reread what a new launch depends on, because it may have changed since the first read.
       try {

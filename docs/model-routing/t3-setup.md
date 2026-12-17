@@ -79,17 +79,16 @@ In T3 Code, let Relay judge whether the current model fits the task. Do this bef
 
 - Work here without Relay only when the task is small: a question, a lookup, a command or steps the user spelled out, or an edit to one or two files with no design choice.
 - For anything else, call the Relay MCP tool `relay_route` with the absolute checkout root before you start the work. This includes plans, architecture, reviews, research, debugging, features, and changes across files. Being able to do it yourself or already having the context is no reason to skip the call.
-- Pass `caller` with your own instance, model, and effort when you know them exactly. Never guess them. Relay then answers `direct` if your model is the right one.
+- Pass `caller` so Relay can answer `direct` when your model is the right one. Once per thread, call `orchestrator_capabilities` with `search` set to one model ID to keep the answer short. Take `instance` from `inheritedProviderInstanceId`, `model` from `inheritedModel`, and `effort` from the `effort`, `reasoningEffort`, or `variant` entry in `inheritedOptions`. If a value is missing or the effort isn't `low`, `medium`, or `high`, leave out `caller`. Never guess.
 - When Relay answers `delegate`, hand the work over even if your model is stronger. Give the child the user's request, the relevant file paths, and the constraints, and tell it not to delegate. Check its result before you present it.
 - For a request with several parts, route each separate part. Don't route the coordination itself.
 - Tell the user in one line which model does the work and why.
 - Skip this assessment if you are a delegated child (your task starts with "Act as the ... sub-agent"), or if the user asked you to do the work yourself, named a model, or ruled out delegation. Honor project permissions.
-- If Relay answers `manual` with `project_not_allowed`, say so once and work here.
 
 - Send one `category` ID. The tool description lists them and explains the ones that are easy to confuse. Choose risk and independence separately.
 - For `delegate`, pass the supplied dispatch arguments unchanged to `delegate_task`. Use the decision ID with `relay_report`. For writes, report `started` after confirming the launch, then report the outcome. For reads, send one final report. Verify the result, then call `task_status` for the child, because the completion message may not carry the executed model. Report `t3_result` with `result.status`, `result.executedModel` exactly as `task_status` returned it (send null if it is null, and note the model as unobserved), and `check`. A failed check also needs the original `request`, or Relay answers `request_required` and records nothing. A plain `passed` report carries no model, so Relay can't detect a substitution. Skip progress reports. To decline a proposed attempt, report kind `cancelled` with the next sequence and that attempt number to free the slot.
 - For `stop` with `unknown_category`, correct the category using the returned `categories` list and call `relay_route` again.
-- For `direct`, work in the current thread. For `manual`, show the recommendation. For other `stop` decisions, follow the stated reason and pause delegation. For `refresh_catalog`, use the `relay-catalog-refresh` skill if it is available; otherwise ask the user to refresh the catalog before retrying.
+- For `direct`, work in the current thread. For `manual`, show the recommendation; if the reason is `project_not_allowed`, say so once and work in the current thread. For other `stop` decisions, follow the stated reason and pause delegation. For `refresh_catalog`, use the `relay-catalog-refresh` skill if it is available; otherwise ask the user to refresh the catalog before retrying.
 - If the Relay tools are unavailable, continue in the current thread within its permissions and say routing was skipped.
 ```
 

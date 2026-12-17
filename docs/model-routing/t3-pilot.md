@@ -78,9 +78,10 @@ In all four runs `observedModel` was `unobserved` because T3 returned `executedM
 
 A Flash parent in OpenCode in `auto` mode made 13 permission requests while closing 3.1: 8 for `shell` and 5 for `edit`. All completed, and individual requests waited up to three minutes. A permission request from a child task remains unverified, so the rule in 3.2 stays.
 
-### Task 3.2: Ember and Terra comparisons (3 of 10)
+<a id="task-32-ember-and-terra-comparisons-3-of-10"></a>
+### Task 3.2: Ember and Terra comparisons (4 of 10)
 
-Each question ran twice with the same text: Ember High through Relay and Terra Medium launched directly without Relay. The parent was DeepSeek V4.1 Flash High in T3 Code with full access. No child requested permission, the checkout stayed unchanged, and every Relay decision closed with one `t3_result`. Go and Plus usage were not read for the separate runs.
+Questions 1–3 each ran twice with the same text: Ember High through Relay and Terra Medium launched directly without Relay. Question 4 ran only on Ember High through Relay. The parent was DeepSeek V4.1 Flash High in T3 Code with full access. No child requested permission, the checkout stayed unchanged, and every Relay decision closed with one `t3_result`. Go and Plus usage were not read for the separate runs.
 
 | Task | Parent | Category | Expected route | Actual route | observedModel | Check passed | Escalations | Relay calls | Manual interventions | Elapsed | Go usage | Plus usage |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -90,6 +91,7 @@ Each question ran twice with the same text: Ember High through Relay and Terra M
 | 3.2, question 2, Terra | DeepSeek V4.1 Flash High in T3 Code | explore_codebase | Ember High | Terra Medium (direct comparison, not routed) | `gpt-6.1-terra` from `task_status` | yes, with notes | 0 | none (direct launch) | 0 | 24s | unknown | unknown |
 | 3.2, question 3, Ember | DeepSeek V4.1 Flash High in T3 Code | explore_codebase | Ember High | Ember High (`opencode-go/muse-ember-1.1`) | unobserved | yes, with notes | 0 | route, t3_result | 0 | 26s | unknown | unknown |
 | 3.2, question 3, Terra | DeepSeek V4.1 Flash High in T3 Code | explore_codebase | Ember High | Terra Medium (direct comparison, not routed) | `gpt-6.1-terra` from `task_status` | yes, with notes | 0 | none (direct launch) | 0 | 38s | unknown | unknown |
+| 3.2, question 4, Ember | DeepSeek V4.1 Flash High in T3 Code | explore_codebase | Ember High | Ember High (`opencode-go/muse-ember-1.1`) | unobserved | yes, with notes | 0 | route, t3_result | 0 | 20s | unknown | unknown |
 
 T3 returned `executedModel: null` for each OpenCode child, so Relay reported `observedModel: unobserved`. Every Ember run used only read and search tools, and Terra could not verify the commit with its read-only tools. The checks followed the 3.2 criterion: fail only for a wrong main conclusion or an unanswered part; helper omissions and minor inaccuracies pass with notes.
 
@@ -98,6 +100,8 @@ T3 returned `executedModel: null` for each OpenCode child, so Relay reported `ob
 **Question 2 (quota disable).** Ember: correct trace through storage, `max` extension, CLI overwrite and enable, `provider_disabled`, and the primary-provider shift for `primary_requires_provider`; it omitted that `invalid_disable_expiry` returns before `saveReport` and keeps the slot (`src/cli/report.ts:303`). Terra: correct main trace and manual override; it missed rejection of a past `until` (`invalid_disable_expiry`, slot kept), the stored columns, and the fallback-budget shift when a primary provider is disabled.
 
 **Question 3 (changes before the final report).** Ember: correct table with results and slot outcomes, including replay holds and `model_mismatch`; `report_policy_changed` applies only to reports that carry `request`, and it did not name `human_review` or opt-in attestation filtering through `routingCatalog`. Terra: correct main paths for context, fingerprint, catalog, attestation, and executed-model mismatch, plus the unchanged-version inference; it omitted `catalog_refresh_failed`, `report_out_of_order`, `report_invalid`, replay `manual` holds, and mis-cited the catalog-predates check as `src/cli/report.ts:310` instead of `315`.
+
+**Question 4 (refresh cancellation and expiry limit).** Ember: correct main conclusions and risks, naming the `ordered()` gate, the `until` check before state changes, stored-state and replay effects, T3 translation, and tests and documentation to update. Notes: it did not separately mention the policy-version check that rejects `catalog_refreshed` during refresh or the `t3_failure` expiry schema. Questions 1 and 2 led to two Relay fixes, released in 0.5.1: accepting `cancelled` while a decision awaits a catalog refresh, and rejecting a reported `until` more than 35 days ahead with `invalid_disable_expiry` while the manual provider disable command stays unlimited.
 
 ## Iteration 5 of the simplification plan
 

@@ -106,7 +106,9 @@ The agent runs `relay route --json` and passes the request on stdin. The request
 }
 ```
 
-`independentFrom` names the author's provider and is set only when an independent opinion is required. `depth` is zero for a user's thread. Use `needs` for tools and the optional `inputs` array for formats such as `image`. Set `manualSelection` to preserve an explicit user choice and suppress an automated route.
+`size` describes the scope of the task. Assess `risk` separately from the need for independence, and use `independentFrom` to name the author's provider when an independent opinion is required. Set `access` to `read` for inspection or `write` for changes, and use the absolute path to the allowlisted checkout root as `project`. Use `needs` to list only tools the child must have, such as `shell`, or send an empty list. Use the optional `inputs` array for formats such as `image`. Pass your own instance, model, and effort from `orchestrator_capabilities` as `caller` so Relay can answer `direct` when your model fits. Set `manualSelection` to preserve an explicit user choice and suppress an automated route.
+
+`depth` defaults to `0`. Send `0` from a thread the user started, even if you plan to delegate, and send `1` only from a delegated child. If a user-started thread gets `direct` with `depth_limit`, retry with `0`. Omitting `depth` and sending `depth: 0` produce the same request hash for reports. MCP clients can read the field descriptions in `tools/list`.
 
 ```json
 {

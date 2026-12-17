@@ -35,7 +35,23 @@ function start() {
   }
   server.registerTool("relay_route", {
     description: routeDescription,
-    inputSchema: requestSchema,
+    inputSchema: requestSchema.extend({
+      size: requestSchema.shape.size
+        .describe("Size of the task, with small reserved for limited work such as a lookup or simple edit."),
+      risk: requestSchema.shape.risk
+        .describe("Risk of the task, assessed separately from whether an independent opinion is required."),
+      access: requestSchema.shape.access
+        .describe("Use read for tasks that only inspect the checkout and write for tasks that need to change it."),
+      needs: requestSchema.shape.needs
+        .describe("Tools the child must have, such as shell. Use an empty list if none. Not a task description."),
+      independentFrom: requestSchema.shape.independentFrom
+        .describe("The author's provider, supplied only when an independent opinion is required."),
+      caller: requestSchema.shape.caller
+        .describe("Your own instance, model and effort from orchestrator_capabilities, so Relay can answer direct if your model fits."),
+      project: requestSchema.shape.project.describe("The absolute path to the allowlisted checkout root."),
+      depth: requestSchema.shape.depth
+        .describe("0 for a thread the user started, even if you plan to delegate. 1 only if you are a delegated child. Defaults to 0."),
+    }),
   }, tools.route);
   server.registerTool("relay_report", {
     description: "Apply the next report to a Relay decision and return its updated routing action. "

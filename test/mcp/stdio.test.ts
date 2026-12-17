@@ -91,7 +91,18 @@ verified_on = ${verified}
     // Some clients reject a tool whose root schema is a union or drop its fields.
     for (const keyword of ["anyOf", "oneOf", "allOf"]) assert.ok(!(keyword in schema), `${name}: ${keyword}`);
   }
-  assert.deepEqual([...inputSchema.required].sort(), ["access", "category", "depth", "needs", "project", "risk", "size"]);
+  assert.deepEqual([...inputSchema.required].sort(), ["access", "category", "needs", "project", "risk", "size"]);
+  const { properties } = inputSchema;
+  assert.equal(properties.depth.default, 0);
+  assert.equal(properties.depth.description,
+    "0 for a thread the user started, even if you plan to delegate. 1 only if you are a delegated child. Defaults to 0.");
+  assert.equal(properties.needs.description,
+    "Tools the child must have, such as shell. Use an empty list if none. Not a task description.");
+  assert.equal(properties.caller.description,
+    "Your own instance, model and effort from orchestrator_capabilities, so Relay can answer direct if your model fits.");
+  for (const field of ["size", "risk", "access", "independentFrom", "project"]) {
+    assert.ok(properties[field].description?.length, field);
+  }
   assert.equal(inputSchema.additionalProperties, false);
   assert.ok(!("profile" in inputSchema.properties));
   assert.ok(!("complexity" in inputSchema.properties));
@@ -106,8 +117,9 @@ verified_on = ${verified}
   const check = await first.result("relay_check", { project });
   assert.equal(check.ok, true);
   assert.ok(check.checks.some(({ name, status }: { name: string; status: string }) => name === "state" && status === "ok"));
-  const request = { category: "implement_feature", size: "normal", risk: "normal",
-    access: "write", needs: [], project, depth: 0 };
+  const defaultDepth = { category: "implement_feature", size: "normal", risk: "normal",
+    access: "write", needs: [], project };
+  const request = { ...defaultDepth, depth: 0 };
   const malformed = await first.call("relay_route", { ...request, policyPath: join(root, "other.toml") });
   assert.equal(malformed.isError, true);
   const forbidden = await first.call("relay_route", { ...request, project: outsider });
@@ -145,7 +157,12 @@ verified_on = ${verified}
   assert.equal(count("lifecycles"), lifecycleCount);
   assert.deepEqual((await first.result("relay_status")).slots, []);
 
-  const decisions = await Promise.all([first.result("relay_route", request), second.result("relay_route", request)]);
+  const child = await first.result("relay_route", { ...defaultDepth, depth: 1 });
+  assert.equal(child.action, "direct");
+  assert.deepEqual(child.reasons, ["depth_limit"]);
+  assert.deepEqual((await first.result("relay_status")).slots, []);
+
+  const decisions = await Promise.all([first.result("relay_route", defaultDepth), second.result("relay_route", request)]);
   const winner = decisions.find(({ action }) => action === "delegate");
   assert.ok(winner);
   assert.deepEqual(decisions.map(({ action }) => action).sort(), ["delegate", "stop"]);
@@ -160,6 +177,22 @@ verified_on = ${verified}
       result: { status: "completed", executedModel: winner.route.model, text: "ignored" },
     },
   }), { action: "close", reason: "passed", observedModel: "confirmed" });
+  assert.deepEqual((await second.result("relay_status")).slots, []);
+
+  for (const [routeRequest, reportRequest] of [[defaultDepth, request], [request, defaultDepth]]) {
+    const offered = await first.result("relay_route", routeRequest);
+    assert.equal(offered.action, "delegate");
+    const rejected = await second.result("relay_report", {
+      decisionId: offered.decisionId, report: {
+        sequence: 1, attempt: 1, kind: "dispatch_rejected", cause: "model_unavailable", request: reportRequest,
+      },
+    });
+    assert.equal(rejected.action, "delegate");
+    assert.equal(rejected.route.source, "fallback");
+    assert.equal((await second.result("relay_report", {
+      decisionId: offered.decisionId, report: { sequence: 2, attempt: 2, kind: "cancelled" },
+    })).reason, "cancelled");
+  }
   assert.deepEqual((await second.result("relay_status")).slots, []);
 
   const reader = await first.result("relay_route", { ...request, access: "read", category: "routine_review" });

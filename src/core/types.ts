@@ -18,7 +18,7 @@ export const requestSchema = z.strictObject({
   isolation: z.literal("worktree").optional(),
   caller: z.strictObject({ instance: name, model: name, effort: effortSchema }).optional(),
   project: name,
-  depth: z.int().nonnegative(),
+  depth: z.int().nonnegative().default(0),
 });
 export type Request = z.infer<typeof requestSchema>;
 

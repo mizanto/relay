@@ -38,7 +38,7 @@ test("all 36 documented rows and every route match policy.toml", () => {
 
 test("the documented model IDs match policy roles", () => {
   const models = [...markdown.matchAll(/^\| (\w+) \| \`([^\x60]+)\` \|/gm)];
-  assert.equal(models.length, 8);
+  assert.equal(models.length, 9);
   assert.deepEqual(
     Object.fromEntries(models.map(([, role, model]) => [role!.toLowerCase(), model])),
     Object.fromEntries(Object.entries(policy.roles).map(([role, config]) => [role, config.model])),

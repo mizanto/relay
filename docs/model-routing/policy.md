@@ -9,6 +9,7 @@ Relay accepts one of the 36 category IDs. See the [decision to remove task roles
 | Name | Identifier | Source |
 |---|---|---|
 | Ember | `opencode-go/muse-ember-1.1` | [OpenCode Go](https://opencode.ai/docs/console/go/) |
+| Kimi | `opencode-go/kimi-k3.1-pro` | [OpenCode Go](https://opencode.ai/docs/console/go/) |
 | Luna | `gpt-6-luna` | [Model card](https://developers.openai.com/api/docs/models/gpt-6-luna) |
 | Terra | `gpt-6.1-terra` | [GPT-6.1 Terra](https://openai.com/index/introducing-gpt-6-1-terra/) |
 | Sol | `gpt-6.2-sol` | [GPT-6.2 Astra and Sol](https://openai.com/index/introducing-gpt-6-2-astra-sol/) |
@@ -35,36 +36,36 @@ Confidence applies to the choice of primary model. **Medium** means a closely re
 
 | No. | Task | Primary | Fallback from another provider | Escalation | Confidence | Basis and verification |
 |---|---|---|---|---|---|---|
-| 1 | Find files and symbols | Luna L | Haiku L | Terra M | Low | Repositories. Start with text search and the symbol index, then resolve ambiguous references |
-| 2 | Find documentation | Haiku M | Terra M | Sonnet M | Low | Documents. Verify the version and primary source |
-| 3 | Extract structured data | Haiku M | Luna L | Terra M or Sonnet M | Low | Documents. Check the schema and look for missing fields. For scans, see No. 11 |
-| 4 | Write commit messages | Luna L | Haiku L | Terra L | Low | Check against the staged diff and project rules |
-| 5 | Formatting | Luna L | Haiku L | Terra M | Low | Use the standard formatter first. Escalate only if rules conflict |
-| 6 | Compact context | Terra M | Haiku M | Sol M | Low | Documents. Preserve decisions, constraints, and pending actions |
-| 7 | Write a PR description | Terra L | Haiku M | Sol M | Low | Verify behavior, risks, and the tests actually run |
-| 8 | Write Jira issues | Terra M | Sonnet L | Sol M | Low | Check acceptance criteria and identify unknown requirements |
-| 9 | Technical documentation | Terra M | Sonnet M | Sol H | Low | Documents. Run the examples and verify the interfaces |
-| 10 | Analyze documents | Terra M | Sonnet M | Astra M | Low | Documents. When sources conflict, require page references |
-| 11 | Analyze images and screenshots | Terra M | Sonnet M | Terra H | Medium | Screens. Verify small labels and coordinates |
+| 1 | Find files and symbols | Luna L | Haiku L or Ember L | Terra M | Low | Repositories. Start with text search and the symbol index, then resolve ambiguous references |
+| 2 | Find documentation | Haiku M | Terra M or Ember L | Sonnet M | Low | Documents. Verify the version and primary source |
+| 3 | Extract structured data | Haiku M | Luna L or Ember M | Terra M or Sonnet M | Low | Documents. Check the schema and look for missing fields. For scans, see No. 11 |
+| 4 | Write commit messages | Luna L | Haiku L or Ember L | Terra L | Low | Check against the staged diff and project rules |
+| 5 | Formatting | Luna L | Haiku L or Ember L | Terra M | Low | Use the standard formatter first. Escalate only if rules conflict |
+| 6 | Compact context | Terra M | Haiku M or Ember M | Sol M | Low | Documents. Preserve decisions, constraints, and pending actions |
+| 7 | Write a PR description | Terra L | Haiku M or Ember M | Sol M | Low | Verify behavior, risks, and the tests actually run |
+| 8 | Write Jira issues | Terra M | Sonnet L or Ember M | Sol M | Low | Check acceptance criteria and identify unknown requirements |
+| 9 | Technical documentation | Terra M | Sonnet M or Ember H | Sol H | Low | Documents. Run the examples and verify the interfaces |
+| 10 | Analyze documents | Terra M | Sonnet M or Ember H | Astra M | Low | Documents. When sources conflict, require page references |
+| 11 | Analyze images and screenshots | Terra M | Sonnet M or Ember H | Terra H | Medium | Screens. Verify small labels and coordinates |
 | 12 | Explore a codebase | Ember H | Terra M or Sonnet M | Sol H | Low | Repositories. Reconstruct the call chain with files and line numbers |
-| 13 | Analyze dependencies | Sol M | Sonnet M | Sol H | Low | Repositories. Check against the build graph and lockfile |
-| 14 | Make mechanical code changes | Terra M | Haiku M | Sol M | Low | Code. Check types and verify that behavior is preserved |
-| 15 | Write simple unit tests | Terra M | Haiku M | Sol M | Low | Code. Verify that the test detects an introduced bug |
-| 16 | Make localized fixes | Sol L | Sonnet L | Sol M | Low | Code. Reproduce the failure before the fix and verify the result afterward |
-| 17 | Implement an API | Sol M | Sonnet M | Sol H | Low | Code. Verify the contract and backward compatibility |
+| 13 | Analyze dependencies | Sol M | Sonnet M or Ember H | Sol H | Low | Repositories. Check against the build graph and lockfile |
+| 14 | Make mechanical code changes | Terra M | Haiku M or Ember M | Sol M | Low | Code. Check types and verify that behavior is preserved |
+| 15 | Write simple unit tests | Terra M | Haiku M or Ember H | Sol M | Low | Code. Verify that the test detects an introduced bug |
+| 16 | Make localized fixes | Sol L | Sonnet L or Ember H | Sol M | Low | Code. Reproduce the failure before the fix and verify the result afterward |
+| 17 | Implement an API | Sol M | Sonnet M or Ember H | Sol H | Low | Code. Verify the contract and backward compatibility |
 | 18 | SQL and migrations | Sol M | Sonnet M | Astra M | Low | Verify integrity, locking, and rollback on a copy of the data |
-| 19 | Integration tests | Sol M | Sonnet M | Sol H | Low | Tools. Verify isolation and repeatability |
-| 20 | Implement a feature | Sol M | Sonnet M | Sol H | Low | Code. Run acceptance scenarios and regression tests |
+| 19 | Integration tests | Sol M | Sonnet M or Ember H | Sol H | Low | Tools. Verify isolation and repeatability |
+| 20 | Implement a feature | Sol M | Sonnet M or Ember H | Sol H | Low | Code. Run acceptance scenarios and regression tests |
 | 21 | Complex refactoring | Sol H | Sonnet H | Astra M | Low | Code. Compare behavior before and after at module boundaries |
-| 22 | Routine review | Sol M | Sonnet M | Astra M | Low | Review. Require a failure scenario. For high risk, go directly to No. 23 |
-| 23 | In-depth review | Astra M | Opus M | Expert | Medium | Review. Check for missed findings and false positives |
-| 24 | Verify review findings | Sonnet M | Sol M | Opus M | Low | Review. Independently reproduce each material finding |
-| 25 | Analyze logs | Terra M | Haiku M | Sol M | Low | Reconstruct the timeline from events and request IDs |
-| 26 | Debugging | Sol M | Sonnet M | Sol H | Low | Code. Find a minimal reproducible example |
+| 22 | Routine review | Sol M | Sonnet M or Kimi H | Astra M | Low | Review. Require a failure scenario. For high risk, go directly to No. 23 |
+| 23 | In-depth review | Astra M | Opus M or Kimi H | Expert | Medium | Review. Check for missed findings and false positives |
+| 24 | Verify review findings | Sonnet M | Sol M or Kimi H | Opus M | Low | Review. Independently reproduce each material finding |
+| 25 | Analyze logs | Terra M | Haiku M or Ember M | Sol M | Low | Reconstruct the timeline from events and request IDs |
+| 26 | Debugging | Sol M | Sonnet M or Ember H | Sol H | Low | Code. Find a minimal reproducible example |
 | 27 | Complex debugging | Astra M | Opus M | Opus H, then expert | Medium | Code. Use an experiment to test competing hypotheses. The Opus H step is a hypothesis |
 | 28 | Analyze performance | Sol H | Sonnet H | Astra M | Low | Confirm the bottleneck by profiling and repeating measurements |
 | 29 | Defensive security review | Astra M | Opus M | Expert | Low | Review. Manually verify security properties and disputed findings |
-| 30 | Break down a task | Sol M | Sonnet M | Sol H | Low | Reasoning. Check dependencies and where changes overlap |
+| 30 | Break down a task | Sol M | Sonnet M or Ember H | Sol H | Low | Reasoning. Check dependencies and where changes overlap |
 | 31 | Design a component | Sol H | Sonnet H | Astra M | Low | Reasoning. Check interface boundaries and invariants |
 | 32 | Architecture | Astra M | Opus M | Expert | Low | Reasoning. Record alternatives and the cost of changing the decision |
 | 33 | Design a system | Astra M | Opus M | Expert | Low | Reasoning. Check load calculations and failure scenarios |
@@ -75,6 +76,8 @@ Confidence applies to the choice of primary model. **Medium** means a closely re
 ## How to apply the table
 
 When OpenCode Go is off or disabled for row 12, Terra Medium is the primary and Sonnet Medium is the fallback.
+
+On 24 rows the last fallback is an OpenCode Go model (Ember, or Kimi for reviews 22–24). It runs only when the incumbent routes before it are unavailable or held back by usage. Ember is used rather than DeepSeek Flash 1214 because their coding scores are within a few points and Flash needs the Global region. Kimi has the second-highest recall on CodeReviewBench. Rows 12, 18, 21, 27–29 and 31–36 have no Go fallback, because no benchmark supports one there. [Evidence](opencode-go/evidence.md).
 
 1. First check user constraints, subscription access without paid overages, permissions, data sharing, tools, and context size. Use standard speed, exclude Fable, and cap automatic Astra selection at M. If the required mode is unavailable, rule out the candidate and state the reason. Any substitution with a more expensive model must be explicit.
 2. Use the fallback when the primary model is unavailable. Shift work in advance only between verified equivalents, taking into account the remaining quota and time to reset for both windows. When limits are unknown, keep the primary route until there is an explicit signal. API prices and benchmark results expressed in dollars do not measure subscription usage.

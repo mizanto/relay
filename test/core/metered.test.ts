@@ -29,7 +29,7 @@ function catalog(paid = true): Catalog {
 
 const decide = (availability: Availability, overrides: Partial<Request> = {}, policyOverride = policy) =>
   selectRoute({ policy: policyOverride, request: { ...request, ...overrides }, catalog: catalog(), now, availability });
-const outage: Availability = { disabledUntil: { openai: now + hour }, quotaUntil: { anthropic: now + hour } };
+const outage: Availability = { disabledUntil: { openai: now + hour, "opencode-go": now + hour }, quotaUntil: { anthropic: now + hour } };
 
 test("the documented example is a valid policy", () => {
   assert.equal(policy.providers.openrouter?.billing, "metered");
@@ -48,6 +48,7 @@ test("a metered route is offered only when every included route is unavailable",
   assert.equal(allOut.route?.usd, 0.4);
   assert.deepEqual(allOut.excluded, [
     { role: "sol", reason: "provider_disabled" }, { role: "sonnet", reason: "provider_quota_low" },
+    { role: "ember", reason: "provider_disabled" },
   ]);
 });
 
@@ -55,11 +56,12 @@ test("an included route excluded for a capability keeps the metered route out", 
   const snapshot = catalog();
   snapshot.providers.find(({ provider }) => provider === "anthropic")!.models
     .find(({ model }) => model === "claude-sonnet-5-5")!.efforts = ["low"];
-  const decision = selectRoute({ policy, request, catalog: snapshot, now, availability: { disabledUntil: { openai: now + hour } } });
+  const decision = selectRoute({ policy, request, catalog: snapshot, now,
+    availability: { disabledUntil: { openai: now + hour, "opencode-go": now + hour } } });
   assert.equal(decision.action, "stop");
   assert.deepEqual(decision.excluded, [
     { role: "sol", reason: "provider_disabled" }, { role: "sonnet", reason: "effort_unavailable" },
-    { role: "deepseek-pro", reason: "included_available" },
+    { role: "ember", reason: "provider_disabled" }, { role: "deepseek-pro", reason: "included_available" },
   ]);
 });
 
@@ -67,7 +69,8 @@ test("use = fallback offers the metered route wherever it is reached", () => {
   const loose = parsePolicy({ ...policy, providers: { ...policy.providers, openrouter: { ...policy.providers.openrouter, use: "fallback" } } });
   const snapshot = catalog();
   snapshot.providers.find(({ provider }) => provider === "anthropic")!.models = [];
-  const decision = selectRoute({ policy: loose, request, catalog: snapshot, now, availability: { disabledUntil: { openai: now + hour } } });
+  const decision = selectRoute({ policy: loose, request, catalog: snapshot, now,
+    availability: { disabledUntil: { openai: now + hour, "opencode-go": now + hour } } });
   assert.equal(decision.route?.role, "deepseek-pro");
 });
 
@@ -96,7 +99,7 @@ test("a fallback after a failure reaches the metered route only when the include
     instance: "openai-instance", model: "gpt-6.2-sol" }];
   const context = { policy, request, catalog: catalog(), now };
   assert.equal(nextAttempt({ ...context, availability: {} }, attempts, { kind: "unavailable" }).route?.role, "sonnet");
-  const metered = nextAttempt({ ...context, availability: { quotaUntil: { anthropic: now + hour } } }, attempts, { kind: "unavailable" });
+  const metered = nextAttempt({ ...context, availability: { quotaUntil: { anthropic: now + hour, "opencode-go": now + hour } } }, attempts, { kind: "unavailable" });
   assert.equal(metered.action, "fallback");
   assert.equal(metered.route?.role, "deepseek-pro");
   assert.equal(metered.route?.usd, 0.4);

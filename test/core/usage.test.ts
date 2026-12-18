@@ -119,7 +119,8 @@ test("a demoted primary yields to the first route of another provider, and nothi
   assert.equal(demoted.route?.source, "fallback");
   assert.deepEqual(demoted.reasons, ["fallback", "usage_pace:openai"]);
 
-  const all = selectRoute({ policy, request, catalog: catalog(), now, availability: { demoted: ["openai", "anthropic"] } });
+  const all = selectRoute({ policy, request, catalog: catalog(), now,
+    availability: { demoted: ["openai", "anthropic", "opencode-go"] } });
   assert.equal(all.route?.role, "sol");
   assert.deepEqual(all.reasons, ["primary"]);
 });
@@ -148,7 +149,10 @@ test("a fallback after a failure skips a provider held back by usage", () => {
     instance: "openai-instance", model: "gpt-6.2-sol" }];
   const context = { policy, request, catalog: catalog(), now, availability: { quotaUntil: { anthropic: now + hour } } };
   const next = nextAttempt(context, attempts, { kind: "unavailable" });
-  assert.deepEqual(next, { action: "stop", reason: "no_eligible_fallback" });
+  assert.equal(next.action, "fallback");
+  assert.deepEqual([next.route?.role, next.route?.effort], ["ember", "high"]);
+  const goLow = { ...context, availability: { quotaUntil: { anthropic: now + hour, "opencode-go": now + hour } } };
+  assert.deepEqual(nextAttempt(goLow, attempts, { kind: "unavailable" }), { action: "stop", reason: "no_eligible_fallback" });
   const escalation = nextAttempt(context, attempts, { kind: "quality_failure" });
   assert.equal(escalation.route?.role, "sol");
   assert.equal(escalation.route?.effort, "high");

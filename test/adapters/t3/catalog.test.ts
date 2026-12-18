@@ -48,7 +48,7 @@ test("OpenCode import keeps exact policy IDs and normalizes variants at standard
 
   const shipped = importCapabilities(raw, { policy, now });
   assert.deepEqual(shipped.diagnostics, []);
-  assert.deepEqual(shipped.catalog.providers.map(({ models }) => models.map(({ model }) => model)), [[ember]]);
+  assert.deepEqual(shipped.catalog.providers.map(({ models }) => models.map(({ model }) => model)), [[ember, kimi]]);
 
   const withoutGo = { ...policy, providers: { ...policy.providers } };
   delete withoutGo.providers["opencode-go"];
@@ -67,7 +67,7 @@ test("the T3 adapter excludes metered and malformed Go role IDs from import and 
     if (model !== metered) raw.providers[0].models.push({ ...raw.providers[0].models[0], id: model });
   }
   const { catalog } = importCapabilities(raw, { policy: parsePolicy({ ...policy, roles }), now });
-  assert.deepEqual(catalog.providers[0]?.models.map(({ model }) => model), [ember]);
+  assert.deepEqual(catalog.providers[0]?.models.map(({ model }) => model), [ember, kimi]);
   const selected = route(catalog, { category: "explore_codebase" }).route;
   assert.ok(selected);
   for (const model of invalid) {
@@ -83,7 +83,7 @@ test("an explicit Go catalog retains only subscription model IDs", () => {
   const project = resolveCheckout(process.cwd());
   const eligible = { ...hosts, instances: { opencode: { provider: "opencode-go", signIn: "subscription" as const,
     billing: "included_only" as const, verifiedAt: now, projects: [project.path] } } };
-  assert.deepEqual(routingCatalog(catalog, eligible, project, now).providers[0]?.models.map(({ model }) => model), [ember]);
+  assert.deepEqual(routingCatalog(catalog, eligible, project, now).providers[0]?.models.map(({ model }) => model), [ember, kimi]);
 });
 
 test("an OpenCode model without the requested high variant is excluded", () => {

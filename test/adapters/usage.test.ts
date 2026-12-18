@@ -150,7 +150,8 @@ test("one OpenCode instance feeds both OpenCode Go and OpenRouter, and OpenRoute
   assert.deepEqual(diagnostics, []);
   assert.deepEqual(catalog.providers.map(({ provider, instance, models, absent }) =>
     ({ provider, instance, models: models.map(({ model, access }) => `${model}:${access}`), absent })), [
-    { provider: "opencode-go", instance: "opencode", models: ["opencode-go/muse-ember-1.1:unknown"], absent: undefined },
+    { provider: "opencode-go", instance: "opencode", models: ["opencode-go/muse-ember-1.1:unknown"],
+      absent: ["opencode-go/kimi-k3.1-pro"] },
     { provider: "openrouter", instance: "opencode", models: ["openrouter/deepseek/deepseek-v4-pro:paid"],
       absent: ["openrouter/deepseek/deepseek-v4-flash"] },
   ]);

@@ -26,6 +26,22 @@ function catalog(): Catalog {
   };
 }
 
+const goRoles = new Set(Object.entries(policy.roles).filter(([, role]) => role.provider === "opencode-go").map(([id]) => id));
+
+/** The shipped policy without the OpenCode Go fallbacks appended after every incumbent route. */
+function withoutGoFallbacks(): typeof policy {
+  const copy = structuredClone(policy);
+  for (const task of Object.values(copy.tasks)) {
+    const last = task.fallback.at(-1);
+    if (last && goRoles.has(last.role) && task.primary_requires_provider === undefined) task.fallback.pop();
+    assert.ok(task.fallback.every(({ role }) => !goRoles.has(role)) || task.primary_requires_provider, `row ${task.row}`);
+  }
+  return copy;
+}
+
+const withoutGoExclusions = (decision: Decision): Decision =>
+  ({ ...decision, excluded: decision.excluded.filter(({ role }) => !goRoles.has(role)) });
+
 function decide(overrides: Partial<Request> = {}, snapshot = catalog(), availability?: Availability): Decision {
   return selectRoute({ policy, request: { ...request, ...overrides }, catalog: snapshot, availability, now });
 }
@@ -71,15 +87,17 @@ test("unknown categories stop before task shortcuts or catalog checks", () => {
 
 test("all 36 categories preserve their routing and follow-up decisions from 0.2.0", () => {
   assert.equal(Object.keys(policy.tasks).length, 36);
+  // The 2026-12-18 Go fallbacks are appended last; without them every decision must match 0.2.0.
+  const incumbent = withoutGoFallbacks();
   const withGo = catalog();
   const withoutGo = { ...withGo, providers: withGo.providers.filter(({ provider }) => provider !== "opencode-go") };
   // Keep the decision metadata at the baseline version so the digest compares routing behavior.
-  const baselineVersion = { ...policy, version: "2026-12-16.1" };
+  const baselineVersion = { ...incumbent, version: "2026-12-16.1" };
   const decisions = Object.keys(policy.tasks).map((category) => [withGo, withoutGo].map((snapshot) => {
     const context = { policy: baselineVersion, request: { ...request, category }, catalog: snapshot, now };
     const primary = selectRoute(context);
     assert.ok(primary.route);
-    const unavailable = policy.roles[primary.route.role]!.model;
+    const unavailable = incumbent.roles[primary.route.role]!.model;
     const reduced = { ...snapshot, providers: snapshot.providers.map((provider) => ({
       ...provider, models: provider.models.filter(({ model }) => model !== unavailable),
     })) };
@@ -106,6 +124,9 @@ test("applies direct, depth, manual selection, risk, and independence rules", ()
   assert.deepEqual(independent.excluded, [{ role: "sol", reason: "same_provider_as_author" }]);
   const snapshot = catalog();
   snapshot.providers[1]!.models = [];
+  const goReviewer = decide({ independentFrom: "openai" }, snapshot);
+  assert.deepEqual([goReviewer.route?.role, goReviewer.reasons], ["kimi", ["independence_required"]]);
+  snapshot.providers = snapshot.providers.filter(({ provider }) => provider !== "opencode-go");
   assert.deepEqual(decide({ independentFrom: "openai" }, snapshot).reasons, ["independence_unavailable"]);
 });
 
@@ -226,9 +247,10 @@ test("marks only the required tools and inputs that the catalog leaves unknown",
 });
 
 test("Go changes only codebase exploration and preserves all incumbent routes", () => {
-  const previous = structuredClone(policy);
+  const previous = withoutGoFallbacks();
   delete previous.providers["opencode-go"];
   delete previous.roles.ember;
+  delete previous.roles.kimi;
   delete previous.tasks.explore_codebase!.primary_requires_provider;
   previous.tasks.explore_codebase!.primary = { role: "terra", effort: "medium" };
   previous.tasks.explore_codebase!.fallback = [{ role: "sonnet", effort: "medium" }];
@@ -237,7 +259,7 @@ test("Go changes only codebase exploration and preserves all incumbent routes", 
   for (const [category, task] of Object.entries(policy.tasks)) {
     const taskRequest = { ...request, category };
     const old = selectRoute({ policy: previous, request: taskRequest, catalog: withoutGo, now });
-    const absent = selectRoute({ policy, request: taskRequest, catalog: withoutGo, now });
+    const absent = withoutGoExclusions(selectRoute({ policy, request: taskRequest, catalog: withoutGo, now }));
     const presentRoute = selectRoute({ policy, request: taskRequest, catalog: withGo, now }).route;
     assert.deepEqual(absent, old, `row ${task.row} without Go`);
     if (task.row === 12) {

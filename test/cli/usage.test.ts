@@ -107,7 +107,7 @@ test("a low reading moves a route to the fallback, shows in relay check, and goe
   assert.deepEqual(f.cli(["usage", "ingest", "--source", "json"], reading("openai", 95)), { action: "recorded" });
   const routed = f.route();
   assert.equal(routed.route.role, "sonnet");
-  assert.deepEqual(routed.excluded, [{ role: "sol", reason: "provider_quota_low" }]);
+  assert.deepEqual(routed.excluded, [{ role: "sol", reason: "provider_quota_low" }, { role: "ember", reason: "model_absent" }]);
   f.cli(["release", routed.decisionId]);
 
   const check = f.cli(["check", "--policy", f.policy, "--project", f.repo]);

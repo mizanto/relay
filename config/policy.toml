@@ -1,4 +1,4 @@
-version = "2026-12-18.1"
+version = "2026-12-18.3"
 
 [limits]
 max_children = 2
@@ -26,6 +26,11 @@ weekly_pace_margin_percent = 10
 [roles.ember]
 provider = "opencode-go"
 model = "opencode-go/muse-ember-1.1"
+max_effort = "high"
+
+[roles.kimi]
+provider = "opencode-go"
+model = "opencode-go/kimi-k3.1-pro"
 max_effort = "high"
 
 [roles.luna]
@@ -67,7 +72,7 @@ max_effort = "high"
 row = 1
 label = "Find files and symbols"
 primary = { role = "luna", effort = "low" }
-fallback = [{ role = "haiku", effort = "low" }]
+fallback = [{ role = "haiku", effort = "low" }, { role = "ember", effort = "low" }]
 escalation = [{ role = "terra", effort = "medium" }]
 human_review = false
 
@@ -75,7 +80,7 @@ human_review = false
 row = 2
 label = "Find documentation"
 primary = { role = "haiku", effort = "medium" }
-fallback = [{ role = "terra", effort = "medium" }]
+fallback = [{ role = "terra", effort = "medium" }, { role = "ember", effort = "low" }]
 escalation = [{ role = "sonnet", effort = "medium" }]
 human_review = false
 
@@ -83,7 +88,7 @@ human_review = false
 row = 3
 label = "Extract structured data"
 primary = { role = "haiku", effort = "medium" }
-fallback = [{ role = "luna", effort = "low" }]
+fallback = [{ role = "luna", effort = "low" }, { role = "ember", effort = "medium" }]
 escalation = [{ role = "terra", effort = "medium" }, { role = "sonnet", effort = "medium" }]
 human_review = false
 
@@ -91,7 +96,7 @@ human_review = false
 row = 4
 label = "Write commit messages"
 primary = { role = "luna", effort = "low" }
-fallback = [{ role = "haiku", effort = "low" }]
+fallback = [{ role = "haiku", effort = "low" }, { role = "ember", effort = "low" }]
 escalation = [{ role = "terra", effort = "low" }]
 human_review = false
 
@@ -99,7 +104,7 @@ human_review = false
 row = 5
 label = "Formatting"
 primary = { role = "luna", effort = "low" }
-fallback = [{ role = "haiku", effort = "low" }]
+fallback = [{ role = "haiku", effort = "low" }, { role = "ember", effort = "low" }]
 escalation = [{ role = "terra", effort = "medium" }]
 human_review = false
 
@@ -107,7 +112,7 @@ human_review = false
 row = 6
 label = "Compact context"
 primary = { role = "terra", effort = "medium" }
-fallback = [{ role = "haiku", effort = "medium" }]
+fallback = [{ role = "haiku", effort = "medium" }, { role = "ember", effort = "medium" }]
 escalation = [{ role = "sol", effort = "medium" }]
 human_review = false
 
@@ -115,7 +120,7 @@ human_review = false
 row = 7
 label = "Write a PR description"
 primary = { role = "terra", effort = "low" }
-fallback = [{ role = "haiku", effort = "medium" }]
+fallback = [{ role = "haiku", effort = "medium" }, { role = "ember", effort = "medium" }]
 escalation = [{ role = "sol", effort = "medium" }]
 human_review = false
 
@@ -123,7 +128,7 @@ human_review = false
 row = 8
 label = "Write Jira issues"
 primary = { role = "terra", effort = "medium" }
-fallback = [{ role = "sonnet", effort = "low" }]
+fallback = [{ role = "sonnet", effort = "low" }, { role = "ember", effort = "medium" }]
 escalation = [{ role = "sol", effort = "medium" }]
 human_review = false
 
@@ -131,7 +136,7 @@ human_review = false
 row = 9
 label = "Technical documentation"
 primary = { role = "terra", effort = "medium" }
-fallback = [{ role = "sonnet", effort = "medium" }]
+fallback = [{ role = "sonnet", effort = "medium" }, { role = "ember", effort = "high" }]
 escalation = [{ role = "sol", effort = "high" }]
 human_review = false
 
@@ -139,7 +144,7 @@ human_review = false
 row = 10
 label = "Analyze documents"
 primary = { role = "terra", effort = "medium" }
-fallback = [{ role = "sonnet", effort = "medium" }]
+fallback = [{ role = "sonnet", effort = "medium" }, { role = "ember", effort = "high" }]
 escalation = [{ role = "astra", effort = "medium" }]
 human_review = false
 
@@ -147,7 +152,7 @@ human_review = false
 row = 11
 label = "Analyze images and screenshots"
 primary = { role = "terra", effort = "medium" }
-fallback = [{ role = "sonnet", effort = "medium" }]
+fallback = [{ role = "sonnet", effort = "medium" }, { role = "ember", effort = "high" }]
 escalation = [{ role = "terra", effort = "high" }]
 human_review = false
 
@@ -164,7 +169,7 @@ human_review = false
 row = 13
 label = "Analyze dependencies"
 primary = { role = "sol", effort = "medium" }
-fallback = [{ role = "sonnet", effort = "medium" }]
+fallback = [{ role = "sonnet", effort = "medium" }, { role = "ember", effort = "high" }]
 escalation = [{ role = "sol", effort = "high" }]
 human_review = false
 
@@ -172,7 +177,7 @@ human_review = false
 row = 14
 label = "Make mechanical code changes"
 primary = { role = "terra", effort = "medium" }
-fallback = [{ role = "haiku", effort = "medium" }]
+fallback = [{ role = "haiku", effort = "medium" }, { role = "ember", effort = "medium" }]
 escalation = [{ role = "sol", effort = "medium" }]
 human_review = false
 
@@ -180,7 +185,7 @@ human_review = false
 row = 15
 label = "Write simple unit tests"
 primary = { role = "terra", effort = "medium" }
-fallback = [{ role = "haiku", effort = "medium" }]
+fallback = [{ role = "haiku", effort = "medium" }, { role = "ember", effort = "high" }]
 escalation = [{ role = "sol", effort = "medium" }]
 human_review = false
 
@@ -188,7 +193,7 @@ human_review = false
 row = 16
 label = "Make localized fixes"
 primary = { role = "sol", effort = "low" }
-fallback = [{ role = "sonnet", effort = "low" }]
+fallback = [{ role = "sonnet", effort = "low" }, { role = "ember", effort = "high" }]
 escalation = [{ role = "sol", effort = "medium" }]
 human_review = false
 
@@ -196,7 +201,7 @@ human_review = false
 row = 17
 label = "Implement an API"
 primary = { role = "sol", effort = "medium" }
-fallback = [{ role = "sonnet", effort = "medium" }]
+fallback = [{ role = "sonnet", effort = "medium" }, { role = "ember", effort = "high" }]
 escalation = [{ role = "sol", effort = "high" }]
 human_review = false
 
@@ -212,7 +217,7 @@ human_review = false
 row = 19
 label = "Integration tests"
 primary = { role = "sol", effort = "medium" }
-fallback = [{ role = "sonnet", effort = "medium" }]
+fallback = [{ role = "sonnet", effort = "medium" }, { role = "ember", effort = "high" }]
 escalation = [{ role = "sol", effort = "high" }]
 human_review = false
 
@@ -220,7 +225,7 @@ human_review = false
 row = 20
 label = "Implement a feature"
 primary = { role = "sol", effort = "medium" }
-fallback = [{ role = "sonnet", effort = "medium" }]
+fallback = [{ role = "sonnet", effort = "medium" }, { role = "ember", effort = "high" }]
 escalation = [{ role = "sol", effort = "high" }]
 human_review = false
 
@@ -236,7 +241,7 @@ human_review = false
 row = 22
 label = "Routine review"
 primary = { role = "sol", effort = "medium" }
-fallback = [{ role = "sonnet", effort = "medium" }]
+fallback = [{ role = "sonnet", effort = "medium" }, { role = "kimi", effort = "high" }]
 escalation = [{ role = "astra", effort = "medium" }]
 human_review = false
 
@@ -244,7 +249,7 @@ human_review = false
 row = 23
 label = "In-depth review"
 primary = { role = "astra", effort = "medium" }
-fallback = [{ role = "opus", effort = "medium" }]
+fallback = [{ role = "opus", effort = "medium" }, { role = "kimi", effort = "high" }]
 escalation = []
 human_review = true
 
@@ -252,7 +257,7 @@ human_review = true
 row = 24
 label = "Verify review findings"
 primary = { role = "sonnet", effort = "medium" }
-fallback = [{ role = "sol", effort = "medium" }]
+fallback = [{ role = "sol", effort = "medium" }, { role = "kimi", effort = "high" }]
 escalation = [{ role = "opus", effort = "medium" }]
 human_review = false
 
@@ -260,7 +265,7 @@ human_review = false
 row = 25
 label = "Analyze logs"
 primary = { role = "terra", effort = "medium" }
-fallback = [{ role = "haiku", effort = "medium" }]
+fallback = [{ role = "haiku", effort = "medium" }, { role = "ember", effort = "medium" }]
 escalation = [{ role = "sol", effort = "medium" }]
 human_review = false
 
@@ -268,7 +273,7 @@ human_review = false
 row = 26
 label = "Debugging"
 primary = { role = "sol", effort = "medium" }
-fallback = [{ role = "sonnet", effort = "medium" }]
+fallback = [{ role = "sonnet", effort = "medium" }, { role = "ember", effort = "high" }]
 escalation = [{ role = "sol", effort = "high" }]
 human_review = false
 
@@ -300,7 +305,7 @@ human_review = true
 row = 30
 label = "Break down a task"
 primary = { role = "sol", effort = "medium" }
-fallback = [{ role = "sonnet", effort = "medium" }]
+fallback = [{ role = "sonnet", effort = "medium" }, { role = "ember", effort = "high" }]
 escalation = [{ role = "sol", effort = "high" }]
 human_review = false
 

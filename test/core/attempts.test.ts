@@ -94,7 +94,7 @@ test("a fictional provider can supply a fallback and an independent reviewer", (
       standardSpeed: true, access: "subscription" }],
   });
   const primary = attempt(policy.tasks.routine_review!.primary, "primary");
-  context.availability = { disabledUntil: { anthropic: now + 1 } };
+  context.availability = { disabledUntil: { anthropic: now + 1, "opencode-go": now + 1 } };
   assert.equal(nextAttempt(context, [primary], { kind: "unavailable" }).route?.provider, "example");
   context.request.independentFrom = "openai";
   context.request.category = "routine_review";
@@ -123,7 +123,7 @@ test("rejected primary and fallback dispatches leave room for the next fallback"
   const task = context.policy.tasks.routine_review!;
   const primary = attempt(task.primary, "primary");
   const sonnet = attempt(task.fallback[0]!, "fallback");
-  task.fallback.push(task.fallback[0]!, { role: "opus", effort: "medium" });
+  task.fallback = [task.fallback[0]!, task.fallback[0]!, { role: "opus", effort: "medium" }];
   const opus = attempt(task.fallback[2]!, "fallback");
   const outcome = { kind: "dispatch_rejected" } as const;
 

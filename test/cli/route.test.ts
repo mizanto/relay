@@ -35,7 +35,7 @@ test("a project outside the allowlist gets a manual recommendation with a dispat
   const decision = JSON.parse(result.stdout);
   assert.equal(decision.action, "manual");
   assert.deepEqual(decision.reasons, ["independence_required", "project_not_allowed"]);
-  assert.deepEqual(decision.excluded, [{ role: "sol", reason: "same_provider_as_author" }]);
+  assert.deepEqual(decision.excluded, [{ role: "sol", reason: "same_provider_as_author" }, { role: "kimi", reason: "model_absent" }]);
   assert.equal(decision.route.role, "sonnet");
   assert.equal(decision.route.source, "fallback");
   assert.match(decision.decisionId, /^[0-9a-f-]{36}$/);

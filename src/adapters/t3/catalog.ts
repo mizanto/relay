@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { effortSchema, type Policy } from "../../core/policy.ts";
 import { CATALOG_LIFETIME, catalogModelNeedsSearch, catalogSchema, type Catalog } from "../../core/types.ts";
-import { allowsModelId, driverForKind, driverForProvider, type Driver } from "./drivers.ts";
+import { allowsModelId, driverForProvider, driversForKind, type Driver } from "./drivers.ts";
 
 // Unknown fields are stripped on parse, so they can't reach storage or output.
 const optionValue = z.union([z.string(), z.boolean(), z.number()]);
@@ -61,7 +61,8 @@ function reduceModel(id: string, options: Array<{ id: string; values: unknown[] 
     // tools and inputs stay absent: the source does not report them.
     standardSpeed: driver.speed && speed ? speed.includes(driver.speed.standard) : true,
     speedOption: speed !== undefined,
-    access: "unknown",
+    // A metered driver bills every token, so its models are paid whatever the listing says.
+    access: driver.metered ? "paid" : "unknown",
   };
 }
 
@@ -78,32 +79,37 @@ export function importCapabilities(raw: unknown, options: ImportOptions): { cata
     && now - options.previous.observedAt < CATALOG_LIFETIME ? options.previous : undefined;
   if (search && !previous) throw new Error("A search needs a current stored catalog to extend");
 
-  const candidates = new Map<string, typeof parsed.data.providers>();
+  type Entry = (typeof parsed.data.providers)[number];
+  const candidates = new Map<string, Array<{ entry: Entry; driver: Driver }>>();
   for (const entry of parsed.data.providers) {
-    const driver = driverForKind(entry.driverKind);
-    if (!driver) {
+    const kindDrivers = driversForKind(entry.driverKind);
+    const inPolicy = kindDrivers.filter(({ provider }) => Object.hasOwn(wanted, provider));
+    if (!kindDrivers.length) {
       diagnostics.push(`unsupported_driver:${entry.driverKind}`);
-    } else if (!Object.hasOwn(wanted, driver.provider)) {
-      diagnostics.push(`provider_not_in_policy:${driver.provider}`);
+    } else if (!inPolicy.length) {
+      diagnostics.push(`provider_not_in_policy:${kindDrivers[0]!.provider}`);
     } else if (!entry.canRunChildTask) {
       diagnostics.push(`instance_disabled:${entry.providerInstanceId}`);
     } else if (!search && entry.models.length === 0 && !entry.omittedModels) {
       diagnostics.push(`empty_catalog:${entry.providerInstanceId}`);
     } else {
-      candidates.set(driver.provider, [...candidates.get(driver.provider) ?? [], entry]);
+      // Each provider the kind serves takes only the models with its prefix.
+      for (const driver of inPolicy) {
+        candidates.set(driver.provider, [...candidates.get(driver.provider) ?? [], { entry, driver }]);
+      }
     }
   }
 
   const providers: CatalogProvider[] = [];
   const searchedProviders = new Set<string>();
   for (const [provider, entries] of candidates) {
-    const preferred = entries.find(({ providerInstanceId }) => providerInstanceId === options.instances?.[provider]);
-    const entry = preferred ?? (entries.length === 1 ? entries[0] : undefined);
-    if (!entry) {
+    const preferred = entries.find(({ entry }) => entry.providerInstanceId === options.instances?.[provider]);
+    const chosen = preferred ?? (entries.length === 1 ? entries[0] : undefined);
+    if (!chosen) {
       diagnostics.push(`ambiguous_instances:${provider}`);
       continue;
     }
-    const driver = driverForKind(entry.driverKind)!;
+    const { entry, driver } = chosen;
     const wantedIds = wanted[provider]!;
     const listed = entry.models.filter(({ id }) => wantedIds.has(id))
       .map(({ id, options: modelOptions }) => reduceModel(id, modelOptions, driver));

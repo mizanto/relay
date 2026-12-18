@@ -17,6 +17,7 @@ import { gateDelegation } from "./delegation.ts";
 import { defaultHost, explicitCatalog, routingCatalog, storedCatalog } from "./catalog-source.ts";
 import { defaultStateDirectory, requestHash, withState, type Lifecycle, type State } from "./state.ts";
 import { commandFailure, decisionId, failureResult, printResult, stateDirectoryOption } from "./status.ts";
+import { availabilityFor, refreshUsage, type UsageReaders } from "./usage.ts";
 
 const base = {
   sequence: z.int().positive(),
@@ -85,7 +86,7 @@ function checkoutCheck(lifecycle: Lifecycle, path: string): string | undefined {
  * catalog and provider disables (the caller checked the last two). If it no longer passes, the earlier task has
  * already stopped, so the decision closes and its slot is freed. Expiry never interrupts a task that is running.
  */
-function offer(lifecycle: Lifecycle, route: ResolvedRoute, reason: string, context: Context,
+function offer(state: State, lifecycle: Lifecycle, route: ResolvedRoute, reason: string, context: Context,
   launch: { id: string; isolation: "shared" | "worktree" }): Result {
   const attempt = lifecycle.attempt + 1;
   const decision: Decision = { action: "delegate", route, reasons: [reason], excluded: [] };
@@ -94,6 +95,10 @@ function offer(lifecycle: Lifecycle, route: ResolvedRoute, reason: string, conte
   if (gated.decision.action !== "delegate") {
     lifecycle.phase = "closed";
     lifecycle.pending = undefined;
+    // A metered fallback needs the user's agreement. The parent routes the same request again with this decision ID.
+    if (gated.decision.reasons.at(-1) === "metered_confirmation") {
+      state.saveMeteredOffer(launch.id, lifecycle.requestHash, route, context.now);
+    }
     return { action: "manual", reason: gated.decision.reasons.at(-1) ?? reason, reasons: gated.decision.reasons,
       attempt: lifecycle.attempt, route, ...(gated.dispatch ? { dispatch: gated.dispatch, dispatchPreview: true as const } : {}) };
   }
@@ -120,7 +125,7 @@ function refresh(lifecycle: Lifecycle, pending: NonNullable<Lifecycle["pending"]
 
 function retryRoute(state: State, id: string, lifecycle: Lifecycle,
   outcome: NonNullable<Lifecycle["pending"]>, context: Context): Result {
-  const inputs = { ...context, availability: { disabledUntil: state.disabledUntil(context.now) } };
+  const inputs = { ...context, availability: availabilityFor(state, context.policy, context.now, id) };
   const launch = { id, isolation: state.slot(id)?.isolation ?? "shared" as const };
   if (outcome === "invalid_request") {
     const previous = lifecycle.route;
@@ -128,12 +133,12 @@ function retryRoute(state: State, id: string, lifecycle: Lifecycle,
     if (reason) return refresh(lifecycle, outcome, reason);
     const route = routes.find(({ model, instance, provider }) =>
       model === previous.model && instance === previous.instance && provider === previous.provider);
-    if (route) return offer(lifecycle, route, "catalog_refreshed", context, launch);
+    if (route) return offer(state, lifecycle, route, "catalog_refreshed", context, launch);
     lifecycle.phase = "closed";
     return stop("original_route_unavailable");
   }
   const next = nextAttempt(inputs, state.attempts(id, "started"), { kind: outcome }, state.attempts(id, "rejected"));
-  if (next.route) return offer(lifecycle, next.route, next.reason, context, launch);
+  if (next.route) return offer(state, lifecycle, next.route, next.reason, context, launch);
   if (next.action === "refresh_catalog") return refresh(lifecycle, outcome, next.reason);
   lifecycle.phase = "closed";
   return stop(next.reason);
@@ -218,7 +223,7 @@ function replay(state: State, id: string, stored: Result, report: Report, loadCo
     const now = Date.now();
     const context = { ...loadContext(report.request, checkout, now, state), now };
     if (context.policy.version !== lifecycle.policyVersion) return hold("report_policy_changed");
-    const inputs = { ...context, availability: { disabledUntil: state.disabledUntil(now) } };
+    const inputs = { ...context, availability: availabilityFor(state, context.policy, now, id) };
     const { routes, excluded, refresh: refreshReason } = inspectCandidates(inputs, [stored.route]);
     if (refreshReason) return hold(refreshReason);
     const route = routes.find(({ model, instance, provider }) => model === stored.route!.model
@@ -226,7 +231,8 @@ function replay(state: State, id: string, stored: Result, report: Report, loadCo
     if (!route) return hold(excluded[0]?.reason ?? "route_unavailable");
     const gated = gateDelegation({ decision: { action: "delegate", route, reasons: stored.reasons ?? [], excluded: [] },
       hosts: context.hosts, checkout, request: context.request, catalog: context.catalog, decisionId: id,
-      attempt: lifecycle.attempt, isolation: slot.isolation, now });
+      // A stored delegation was confirmed when it was granted, if it needed to be.
+      attempt: lifecycle.attempt, isolation: slot.isolation, now, confirmed: true });
     if (gated.decision.action !== "delegate") return hold(gated.decision.reasons.at(-1) ?? "route_unavailable");
     if (JSON.stringify(gated.dispatch) !== JSON.stringify(stored.dispatch)) return hold("dispatch_changed");
   } catch {
@@ -335,6 +341,7 @@ function processReport(directory: string, id: string, report: Report, loadContex
 }
 
 type ReportOptions = {
+  usageReaders?: UsageReaders;
   policyPath?: string;
   catalogPath?: string;
   host: string;
@@ -358,6 +365,13 @@ export function reportResult(id: string, input: unknown, options: ReportOptions)
     extra = { executed: normalized.executed, reason: normalized.reason };
   }
   const { policyPath, catalogPath, directory, host, allowsProject, allowsProjectId } = options;
+  if (policyPath && "request" in report.data) {
+    try {
+      refreshUsage(readPolicy(policyPath), directory, Date.now(), options.usageReaders);
+    } catch {
+      // An unreadable policy is reported by the lifecycle below.
+    }
+  }
   try {
     if (allowsProject && "request" in report.data && !allowsProject(report.data.request.project)) {
       return stop("project_not_allowed");

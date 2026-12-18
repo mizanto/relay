@@ -52,8 +52,8 @@ export function routingCatalog(catalog: Catalog, hosts: HostConfig, checkout: Ch
     const driver = driverForProvider(provider);
     if (!driver) return [];
     if (driver.optIn) {
-      const projects = hosts.instances[instance]?.projects;
-      if (!attestationStatus(hosts, instance, now, provider).current
+      const projects = driver.metered ? hosts.metered?.[provider]?.projects : hosts.instances[instance]?.projects;
+      if (!attestationStatus(hosts, instance, now, provider, driver.metered).current
           || !projects || !projectAllowed({ ...hosts, allowedProjects: projects }, checkout)) return [];
     }
     if (driver.modelPrefix === undefined) return [entry];

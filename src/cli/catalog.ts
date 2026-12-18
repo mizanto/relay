@@ -50,7 +50,10 @@ export function runCatalog(args: string[]): number {
     }
     const policy = readPolicy(values.policy);
     const hosts = readHostConfig(join(dirname(values.policy), "hosts.toml"));
-    const instances = Object.fromEntries(Object.entries(hosts.instances).map(([name, { provider }]) => [provider, name]));
+    const instances = Object.fromEntries([
+      ...Object.entries(hosts.instances).map(([name, { provider }]) => [provider, name]),
+      ...Object.entries(hosts.metered ?? {}).map(([provider, { instance }]) => [provider, instance]),
+    ]);
     const checkout = resolveCheckout(values.project);
     const host = values.host ?? defaultHost;
     const versions = detectClientVersions(overrides);

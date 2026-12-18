@@ -46,7 +46,7 @@ function fixture(t: TestContext, clients: Record<string, string> = {
 const byName = (checks: Array<{ name: string; status: string; detail: string }>, name: string) =>
   checks.find((check) => check.name === name)!;
 
-test("a healthy setup passes, and clients only run with --version", (t) => {
+test("a healthy setup passes, and clients only run with --version or Codex's rate-limit read", (t) => {
   const f = fixture(t);
   const { status, output } = f.run();
   assert.equal(status, 0);
@@ -58,8 +58,12 @@ test("a healthy setup passes, and clients only run with --version", (t) => {
   assert.equal(byName(output.checks, "hosts").status, "warn");
   assert.deepEqual(["t3", "codex", "claude", "opencode"].map((name) => byName(output.checks, `client:${name}`).detail),
     ["0.1.16", "1.2.3", "2.1.332", "2.5.1"]);
+  // The fake Codex gives no rate limits, and the temporary HOME has no T3 logs, so routing ignores usage.
+  assert.deepEqual(byName(output.checks, "usage:openai"),
+    { name: "usage:openai", status: "ok", detail: "no reading, so routing ignores usage" });
+  assert.equal(byName(output.checks, "usage:anthropic").detail, "no reading, so routing ignores usage");
   assert.deepEqual(readFileSync(f.log, "utf8").trim().split("\n").sort(),
-    ["claude --version", "codex --version", "opencode --version", "t3 --version"]);
+    ["claude --version", "codex --version", "codex app-server", "opencode --version", "t3 --version"]);
 });
 
 test("a missing client is a warning, not a failure", (t) => {

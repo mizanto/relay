@@ -5,6 +5,7 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { RejectedRoute } from "../core/attempts.ts";
 import { catalogSchema, type Catalog, type Decision, type Request, type ResolvedRoute } from "../core/types.ts";
+import { usageSnapshotSchema, type UsageSnapshot } from "../core/usage.ts";
 import type { ClientVersions } from "../adapters/t3/catalog.ts";
 import type { Checkout } from "./checkout.ts";
 import { type GitFingerprint } from "./git-fingerprint.ts";
@@ -72,6 +73,18 @@ const schema = `
   CREATE TABLE IF NOT EXISTS provider_disables (
     provider TEXT PRIMARY KEY, until INTEGER NOT NULL
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS provider_usage (
+    provider TEXT NOT NULL, source TEXT NOT NULL, observed_at INTEGER NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY (provider, source)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS metered_offers (
+    decision_id TEXT PRIMARY KEY, request_hash TEXT NOT NULL, route TEXT NOT NULL, created_at INTEGER NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0, 1))
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS metered_spend (
+    decision_id TEXT NOT NULL, sequence INTEGER NOT NULL, provider TEXT NOT NULL, usd REAL NOT NULL,
+    started_at INTEGER NOT NULL, PRIMARY KEY (decision_id, sequence)
+  ) STRICT;
 `;
 
 export type Lifecycle = {
@@ -94,8 +107,19 @@ export type Lifecycle = {
 
 export type StoredCatalog = { catalog: Catalog; importedAt: number; versions: ClientVersions };
 
+/** A request's identity. A metered confirmation is not part of it, so a confirmed request matches its offer. */
 export function requestHash(request: Request, checkoutId: string): string {
-  return createHash("sha256").update(JSON.stringify({ ...request, project: checkoutId })).digest("hex");
+  const { confirm: _confirm, ...identity } = request;
+  return createHash("sha256").update(JSON.stringify({ ...identity, project: checkoutId })).digest("hex");
+}
+
+export type MeteredOffer = { requestHash: string; route: ResolvedRoute; createdAt: number; used: boolean };
+
+/** Local midnight before `now`, where the daily metered budget starts. */
+export function startOfDay(now: number): number {
+  const day = new Date(now);
+  day.setHours(0, 0, 0, 0);
+  return day.getTime();
 }
 
 export type Reservation = { access: "read" | "write"; isolation: "shared" | "worktree"; maxChildren: number };
@@ -177,9 +201,56 @@ export class State {
   }
 
   recordAttempt(id: string, sequence: number, kind: "started" | "rejected", route: ResolvedRoute,
-    cause?: RejectedRoute["cause"]): void {
+    cause?: RejectedRoute["cause"], now = Date.now()): void {
     this.#db.prepare("INSERT INTO attempts VALUES (?, ?, ?, ?)")
       .run(id, sequence, kind, JSON.stringify(cause ? { ...route, cause } : route));
+    // Relay can't see actual spend, so a started metered attempt counts at the policy's estimate.
+    if (kind === "started" && route.usd !== undefined) {
+      this.#db.prepare("INSERT OR IGNORE INTO metered_spend VALUES (?, ?, ?, ?, ?)")
+        .run(id, sequence, route.provider, route.usd, now);
+    }
+  }
+
+  /** Estimated metered spend started since local midnight, and within one decision when an ID is given. */
+  meteredSpent(now: number, decisionId?: string): { day: Record<string, number>; decision: Record<string, number> } {
+    const totals = (rows: Array<Record<string, unknown>>) =>
+      Object.fromEntries(rows.map(({ provider, usd }) => [provider as string, usd as number]));
+    const day = totals(this.#db.prepare(
+      "SELECT provider, sum(usd) AS usd FROM metered_spend WHERE started_at >= ? GROUP BY provider",
+    ).all(startOfDay(now)));
+    const decision = decisionId ? totals(this.#db.prepare(
+      "SELECT provider, sum(usd) AS usd FROM metered_spend WHERE decision_id = ? GROUP BY provider",
+    ).all(decisionId)) : {};
+    return { day, decision };
+  }
+
+  saveMeteredOffer(id: string, hash: string, route: ResolvedRoute, now: number): void {
+    this.#db.prepare("INSERT OR REPLACE INTO metered_offers VALUES (?, ?, ?, ?, 0)").run(id, hash, JSON.stringify(route), now);
+  }
+
+  meteredOffer(id: string): MeteredOffer | undefined {
+    const row = this.#db.prepare("SELECT request_hash, route, created_at, used FROM metered_offers WHERE decision_id = ?").get(id);
+    return row && { requestHash: row.request_hash as string, route: JSON.parse(row.route as string) as ResolvedRoute,
+      createdAt: row.created_at as number, used: row.used === 1 };
+  }
+
+  useMeteredOffer(id: string): void {
+    this.#db.prepare("UPDATE metered_offers SET used = 1 WHERE decision_id = ?").run(id);
+  }
+
+  /** Keeps the newest reading per provider and source. An older reading never replaces a newer one. */
+  saveUsage(snapshot: UsageSnapshot): void {
+    this.#db.prepare(`INSERT INTO provider_usage VALUES (?, ?, ?, ?)
+      ON CONFLICT(provider, source) DO UPDATE SET observed_at = excluded.observed_at, data = excluded.data
+      WHERE excluded.observed_at > provider_usage.observed_at`)
+      .run(snapshot.provider, snapshot.source, snapshot.observedAt, JSON.stringify(snapshot));
+  }
+
+  usage(): UsageSnapshot[] {
+    return this.#db.prepare("SELECT data FROM provider_usage ORDER BY provider, source").all().flatMap(({ data }) => {
+      const parsed = usageSnapshotSchema.safeParse(JSON.parse(data as string));
+      return parsed.success ? [parsed.data] : [];
+    });
   }
 
   attempts(id: string, kind: "started" | "rejected"): RejectedRoute[] {

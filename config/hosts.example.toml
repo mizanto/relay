@@ -17,3 +17,11 @@ billing = "unconfirmed"
 # projects = ["/absolute/path/to/checkout"]
 # sign_in = "unknown"
 # billing = "unconfirmed"
+
+# A metered (pay-per-token) provider binds to an instance separately and never uses its included-only attestation.
+# The policy must also mark the provider `billing = "metered"`. Set a credit limit on the provider key as well.
+# [t3.metered.openrouter]
+# instance = "opencode"
+# projects = ["/absolute/path/to/checkout"]
+# sign_in = "api_key"
+# verified_on = 2026-12-18

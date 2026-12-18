@@ -14,6 +14,8 @@ Draft for review • December 15, 2026 • [Architecture](README.md) · [Routing
 | All 36 policy rows, one fallback and one escalation | Recovery after the parent stops |
 | Billing gate, writer slots, and local decision log | Automatic quota-based redistribution |
 | Manual provider disable | Linked T3 environments, T3 Workflows, and a custom frontend |
+| Usage reserves and weekly pace from [provider usage readings](policy.md#provider-usage-limits) | Ranking providers by remaining quota |
+| An opt-in [metered fallback](policy.md#optional-metered-fallback-openrouter) with budgets and confirmation | Automatic metered launches |
 
 ## T3 behavior that shapes the design
 
@@ -178,14 +180,14 @@ The core applies these steps in order and records a reason for every exclusion.
 3. Load the category row. Change a high-risk routine review (No. 22) to an in-depth review (No. 23).
 4. Build the candidate list from the primary route and the ordered fallbacks. If the task sets `primary_requires_provider` and the primary's provider is absent from the routing catalog or disabled, use the first fallback as the primary. When independence is required, exclude the author's provider.
 5. Return `refresh_catalog` if the catalog is missing or stale. For a current catalog, apply policy limits and provider disables before checking each candidate in order. A candidate hidden by a shortened list triggers a refresh if no earlier candidate is eligible. Exclude candidates that are absent from the catalog or confirmed to lack a required effort, tool, or input type. For a required tool or input type whose catalog field is absent, keep the candidate and mark the resolved route with `unverified` containing `tools`, `inputs`, or both. This also applies to fallback and escalation routes.
-6. Exclude providers disabled until a future reset, including those disabled by a confirmed quota exhaustion report.
+6. Exclude providers disabled until a future reset, including those disabled by a confirmed quota exhaustion report, and providers held back by a usage reading below a reserve (`provider_quota_low`). Move routes of a provider whose weekly use runs ahead of pace behind the others (`usage_pace:<provider>`). Offer a metered route only as the policy allows, within its budgets.
 7. If the caller already matches the selected route and independence isn't required, return `direct`.
-8. Check the project allowlist and billing. Return `manual` if the project is outside the allowlist or billing is unverified. For a shared writer, return `stop` if another writer holds its checkout slot.
+8. Check the project allowlist and billing. Return `manual` if the project is outside the allowlist or billing is unverified. A metered route needs its own binding in `hosts.toml` and returns `manual` with `metered_confirmation` until the request carries `confirm` with the ID of that offer. For a shared writer, return `stop` if another writer holds its checkout slot.
 9. Return `delegate`.
 
 If no candidate remains, return `stop`. When an independent opinion was requested, report that an independent route is unavailable so the parent can offer a local check.
 
-Hard limits are validated when the policy loads and again for the final route. Fable, Astra above Medium, paid APIs, and nonstandard speed can't be enabled by a table row. Quota-headroom scoring is out of scope.
+Hard limits are validated when the policy loads and again for the final route. Fable, Astra above Medium, paid APIs, and nonstandard speed can't be enabled by a table row; a paid model runs only through a provider the policy marks `billing = "metered"`. Quota-headroom scoring is out of scope: usage readings only apply fixed reserves and a pace margin, and never rank providers by what is left.
 
 For a follow-up attempt, the core consumes normalized outcomes. A passing check closes the decision. An active task, approval request, or wait timeout leaves it pending. Confirmed unavailability permits the ordered fallback after the primary. A failed quality check permits the first eligible escalation. Cancellation, permission denial, and an unknown outcome stop the chain. Relay allows one fallback and one escalation within the three-attempt cap, and skips models already tried at the same or higher effort. A row marked for human review stops there once its escalation is used or no eligible escalation remains. When the next candidate needs a missing, stale, or fuller catalog, Relay returns `refresh_catalog` with `catalog_missing`, `catalog_stale`, or `catalog_short_list`. Refresh the catalog and report the same outcome with the same started and rejected routes. A refresh consumes no attempt.
 
@@ -341,7 +343,7 @@ verified_on = 2026-12-15
 
 State lives in `relay.sqlite` under `~/.local/state/model-routing/`, accessed through the built-in Node SQLite module. Use `--state-dir PATH` to select an isolated directory. If state is unwritable, corrupt, or locked beyond the SQLite busy timeout, Relay adds `state_unavailable` to a direct decision and returns `stop` for other decisions. Transactions handle concurrent commands and crash recovery. The database contains catalogs, slots, provider disables and a decision log. The log stores IDs, category, versions, route, reasons, timing, and check results. It excludes prompts, code, summaries, and credentials. A project path is stored as a hash in the log. Slot records keep the real path so the user can resolve conflicts.
 
-Use `relay provider disable <provider> --until <time>` when a limit is reached. The command accepts any future ISO 8601 timestamp with a time zone, including dates more than 35 days ahead. An explicit disable replaces the expiry, while a disable from a report can only extend it. `relay provider enable <provider>` clears the disable early. Both commands accept `--policy PATH` and return `unknown_provider` if the provider is absent from the selected policy.
+Relay reads usage itself where a provider's tool exposes it, as described in [provider usage limits](policy.md#provider-usage-limits). `relay status --policy PATH` and `relay_status` add each reading with its state and today's estimated metered spend. Use `relay provider disable <provider> --until <time>` when a limit is reached and no reading covers it. The command accepts any future ISO 8601 timestamp with a time zone, including dates more than 35 days ahead. An explicit disable replaces the expiry, while a disable from a report can only extend it. `relay provider enable <provider>` clears the disable early. Both commands accept `--policy PATH` and return `unknown_provider` if the provider is absent from the selected policy.
 
 ## User-level instruction
 

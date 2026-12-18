@@ -89,7 +89,7 @@ In T3 Code, let Relay judge whether the current model fits the task. Do this bef
 - Send one `category` ID. The tool description lists them and explains the ones that are easy to confuse. Choose risk and independence separately.
 - For `delegate`, pass the supplied dispatch arguments unchanged to `delegate_task`. Use the decision ID with `relay_report`. For writes, report `started` after confirming the launch, then report the outcome. For reads, send one final report. Verify the result, then call `task_status` for the child, because the completion message may not carry the executed model. Report `t3_result` with `result.status`, `result.executedModel` exactly as `task_status` returned it (send null if it is null, and note the model as unobserved), and `check`. A failed check also needs the original `request`, or Relay answers `request_required` and records nothing. A plain `passed` report carries no model, so Relay can't detect a substitution. Skip progress reports. To decline a proposed attempt, report kind `cancelled` with the next sequence and that attempt number to free the slot.
 - For `stop` with `unknown_category`, correct the category using the returned `categories` list and call `relay_route` again.
-- For `direct`, work in the current thread. For `manual`, show the recommendation; if the reason is `project_not_allowed`, say so once and work in the current thread. For other `stop` decisions, follow the stated reason and pause delegation. For `refresh_catalog`, use the `relay-catalog-refresh` skill if it is available; otherwise ask the user to refresh the catalog before retrying.
+- For `direct`, work in the current thread. For `manual`, show the recommendation; if the reason is `project_not_allowed`, say so once and work in the current thread. If the reason is `metered_confirmation`, show the model, the estimate and today's spend from `metered`, and ask the user whether to pay for it. Only after a clear yes in chat, call `relay_route` again with the same request and `confirm` set to `metered.confirmWith`; never set `confirm` otherwise. For other `stop` decisions, follow the stated reason and pause delegation. For `refresh_catalog`, use the `relay-catalog-refresh` skill if it is available; otherwise ask the user to refresh the catalog before retrying.
 - If Relay tools are actually unavailable after checking the available tools, continue in the current thread within its permissions and explicitly tell the user: "Routing skipped: Relay tools unavailable." Do not describe a `stop`, `manual`, or `refresh_catalog` response as tool unavailability.
 ```
 
@@ -109,6 +109,32 @@ Import the T3 catalog before using the tools. Use the same state directory, host
 Use absolute paths to the allowlisted checkout roots for project inputs. The server uses a shared checkout for read tasks because testing Git cleanliness can invoke a checkout's configured clean filters. Shared readers and writers use Relay's existing slot rules. An explicit worktree request for a write still works. The clients share provider disable times and can see and report decisions for any allowlisted project.
 
 Open new test threads in T3. Check that both Codex permission modes (`auto-accept-edits` and `auto`) and Claude can see the tools. In each, call `relay_check` and check for a healthy state and a fresh catalog. Make one agreed read-only route, confirm its decision appears in `relay_status`, and send one final report with `sequence: 1` and `attempt: 1` after verifying the outcome. Verify the slot is released. The offline stdio test covers parallel route requests with two server processes sharing one state directory.
+
+## Usage readings
+
+With the shipped policy, Relay reads Codex limits by running `codex app-server` itself when its reading is older than `usage_max_age_minutes`, and reads Claude limits from T3's provider logs after a Claude child has run. `relay_check` shows a `usage:<provider>` line for each provider with a usage source; "no reading" means routing ignores usage for that provider, exactly as before. The `codex` binary must be on the MCP server's `PATH`.
+
+To feed Claude's limits from an interactive Claude Code session as well, set its status line in `~/.claude/settings.json`:
+
+```json
+{ "statusLine": { "type": "command", "command": "node $HOME/.local/share/relay/current/dist/cli/main.js usage ingest --source claude-statusline --print" } }
+```
+
+The command stores `rate_limits`, prints a short line such as `5h 22% · week 48%`, and always exits 0. To keep an existing status line, run both from a small script that passes the same stdin to each.
+
+## Metered providers
+
+A pay-per-token provider such as OpenRouter is off until the policy opts in ([example](policy.md#optional-metered-fallback-openrouter)) and `hosts.toml` binds it:
+
+```toml
+[t3.metered.openrouter]
+instance = "opencode"                 # the T3 OpenCode instance whose OpenCode config has OpenRouter
+projects = ["/absolute/path/to/checkout"]
+sign_in = "api_key"
+verified_on = 2026-12-18
+```
+
+The binding expires after `attestation_days` like an attestation. Import the catalog again after adding OpenRouter to OpenCode: its `openrouter/<vendor>/<model>` models are listed as paid. Set a credit limit on the OpenRouter key; Relay only counts its own estimates.
 
 ## Update and roll back
 

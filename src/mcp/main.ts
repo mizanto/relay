@@ -51,6 +51,9 @@ function start() {
       project: requestSchema.shape.project.describe("The absolute path to the allowlisted checkout root."),
       depth: requestSchema.shape.depth
         .describe("0 for a thread the user started, even if you plan to delegate. 1 only if you are a delegated child. Defaults to 0."),
+      confirm: requestSchema.shape.confirm
+        .describe("Only after the user agreed in chat to a metered (pay-per-token) route that Relay answered manual with reason "
+          + "metered_confirmation: that decision ID, with the same request otherwise. Never set it on your own."),
     }),
   }, tools.route);
   server.registerTool("relay_report", {
@@ -59,7 +62,7 @@ function start() {
     inputSchema: reportInput,
   }, tools.report);
   server.registerTool("relay_status", {
-    description: "Read occupied Relay slots and provider disable times.",
+    description: "Read occupied Relay slots, provider disable times, provider usage readings and today's estimated metered spend.",
     inputSchema: statusInput,
   }, tools.status);
   server.registerTool("relay_check", {

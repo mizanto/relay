@@ -1,13 +1,26 @@
-version = "2026-12-16.3"
+version = "2026-12-18.1"
 
 [limits]
 max_children = 2
 max_depth = 1
 max_attempts = 3
 forbidden_models = ["fable", "claude-fable-5-2"]
+usage_max_age_minutes = 15
 
+# Usage gating: below a reserve the provider is unavailable until that window resets.
+# Weekly use more than the margin ahead of the week elapsed demotes the provider behind other providers.
 [providers.openai]
+usage = ["codex"]
+session_reserve_percent = 10
+weekly_reserve_percent = 5
+weekly_pace_margin_percent = 10
+
 [providers.anthropic]
+usage = ["claude_statusline", "t3_logs"]
+session_reserve_percent = 10
+weekly_reserve_percent = 5
+weekly_pace_margin_percent = 10
+
 [providers.opencode-go]
 
 [roles.ember]

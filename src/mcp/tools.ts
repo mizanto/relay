@@ -7,6 +7,7 @@ import { projectId } from "../cli/checkout.ts";
 import { readHostConfig } from "../cli/host-config.ts";
 import { reportResult, reportSchema } from "../cli/report.ts";
 import { routeRequest } from "../cli/route.ts";
+import { readPolicy } from "../cli/policy-file.ts";
 import { decisionId, failureResult, readStatus } from "../cli/status.ts";
 import { requestSchema, type Request } from "../core/types.ts";
 
@@ -61,7 +62,13 @@ export function relayTools(settings: Settings) {
     },
     status() {
       try {
-        const status = readStatus(settings.directory);
+        let policy;
+        try {
+          policy = readPolicy(settings.policyPath);
+        } catch {
+          // Without a readable policy, status still shows slots and disables.
+        }
+        const status = readStatus(settings.directory, policy);
         const visibleProjects = new Set(allowedProjects().map(projectId));
         return jsonResult({ ...status, slots: status.slots.filter(({ checkoutId }) => visibleProjects.has(checkoutId)) });
       } catch (error) {

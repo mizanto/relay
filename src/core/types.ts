@@ -19,6 +19,8 @@ export const requestSchema = z.strictObject({
   caller: z.strictObject({ instance: name, model: name, effort: effortSchema }).optional(),
   project: name,
   depth: z.int().nonnegative().default(0),
+  /** The decision ID of a metered offer the user agreed to. Never part of the request's identity. */
+  confirm: z.uuid().optional(),
 });
 export type Request = z.infer<typeof requestSchema>;
 
@@ -49,9 +51,9 @@ export const catalogSchema = z.strictObject({
   /** When a single model was last searched for. It proves nothing about other models. */
   searched: z.record(name, time).optional(),
   providers: z.array(providerSchema).refine(
-    (providers) => new Set(providers.map(({ provider }) => provider)).size === providers.length
-      && new Set(providers.map(({ instance }) => instance)).size === providers.length,
-    "Providers and instances must be unique",
+    // One instance may serve several providers, told apart by model prefix.
+    (providers) => new Set(providers.map(({ provider }) => provider)).size === providers.length,
+    "Providers must be unique",
   ),
 });
 export type Catalog = z.infer<typeof catalogSchema>;
@@ -69,6 +71,15 @@ export function catalogObservedFor(catalog: Catalog, model: string): number {
 
 export const availabilitySchema = z.strictObject({
   disabledUntil: z.record(name, time).optional(),
+  /** Providers held back by a usage reading, until the time given. */
+  quotaUntil: z.record(name, time).optional(),
+  /** Providers whose routes yield to other providers' routes because weekly use runs ahead of pace. */
+  demoted: z.array(name).optional(),
+  /** Estimated metered spend in USD already started, per provider: today, and in this decision. */
+  meteredSpent: z.strictObject({
+    day: z.record(name, z.number().nonnegative()).optional(),
+    decision: z.record(name, z.number().nonnegative()).optional(),
+  }).optional(),
 });
 export type Availability = z.infer<typeof availabilitySchema>;
 
@@ -79,6 +90,8 @@ export type ResolvedRoute = RouteSpec & {
   instance: string;
   model: string;
   unverified?: Array<"tools" | "inputs">;
+  /** The policy's cost estimate, present only on a metered route. */
+  usd?: number;
 };
 
 export type Exclusion = { role: string; reason: string };

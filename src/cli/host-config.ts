@@ -15,10 +15,24 @@ const instance = z.strictObject({
   projects: projects.optional(),
 });
 
+const verifiedOn = z.instanceof(TomlDate).refine((date) => date.isDate() && Number.isFinite(date.getTime()));
+
+// A pay-per-token provider served by a T3 instance. It never reuses the instance's included-only attestation.
+const metered = z.strictObject({
+  instance: z.string().min(1),
+  sign_in: z.enum(["api_key", "unknown"]).optional(),
+  verified_on: verifiedOn.optional(),
+  invalidated: z.boolean().optional(),
+  projects: projects.optional(),
+});
+
 const schema = z.strictObject({
   attestation_days: z.int().positive().default(30),
   allowed_projects: projects.default([]),
-  t3: z.strictObject({ instances: z.record(z.string().min(1), instance) }).optional(),
+  t3: z.strictObject({
+    instances: z.record(z.string().min(1), instance).default({}),
+    metered: z.record(z.string().min(1), metered).optional(),
+  }).optional(),
 });
 
 export function readHostConfig(path: string | URL): HostConfig {
@@ -43,6 +57,10 @@ export function readHostConfig(path: string | URL): HostConfig {
     instances: Object.fromEntries(entries.map(([name, host]) => [name, {
       provider: host.provider, signIn: host.sign_in, billing: host.billing,
       verifiedAt: host.verified_on?.getTime(), invalidated: host.invalidated, projects: host.projects,
+    }])),
+    metered: Object.fromEntries(Object.entries(t3?.metered ?? {}).map(([provider, binding]) => [provider, {
+      instance: binding.instance, signIn: binding.sign_in, verifiedAt: binding.verified_on?.getTime(),
+      invalidated: binding.invalidated, projects: binding.projects,
     }])),
   };
 }

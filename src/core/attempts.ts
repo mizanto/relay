@@ -1,5 +1,5 @@
 import { effortRank, validatePolicy } from "./policy.ts";
-import { inspectCandidates, taskForRequest, type RouteContext } from "./route.ts";
+import { demoteRoutes, inspectCandidates, taskForRequest, type Candidate, type RouteContext } from "./route.ts";
 import { requestSchema, type ResolvedRoute } from "./types.ts";
 
 export type Outcome = {
@@ -64,6 +64,7 @@ export function nextAttempt(
   }
 
   const source = escalation ? "escalation" : "fallback";
+  const candidates: Candidate[] = [];
   for (const spec of task[source]) {
     const role = policy.data.roles[spec.role];
     if (!role) continue;
@@ -71,15 +72,13 @@ export function nextAttempt(
         && effortRank[attempt.effort] >= effortRank[spec.effort])) continue;
     if (rejected.some((route) => route.provider === role.provider && (route.cause === "provider_unavailable"
         || (route.model === role.model && (route.cause === "model_unavailable" || route.effort === spec.effort))))) continue;
-
-    const { routes, refresh } = inspectCandidates(
-      { ...context, policy: policy.data, request: request.data }, [{ ...spec, source }],
-    );
-    if (refresh) return { action: "refresh_catalog", reason: refresh };
-    if (routes[0]) {
-      return { action: escalation ? "escalate" : "fallback", reason: outcome.kind, route: routes[0] };
-    }
+    candidates.push({ ...spec, source });
   }
+  // The whole list is inspected at once, so a metered route can see why the included routes before it were excluded.
+  const { routes, refresh } = inspectCandidates({ ...context, policy: policy.data, request: request.data }, candidates);
+  if (refresh) return { action: "refresh_catalog", reason: refresh };
+  const route = demoteRoutes(routes, context.availability?.demoted)[0];
+  if (route) return { action: escalation ? "escalate" : "fallback", reason: outcome.kind, route };
 
   if (escalation && task.human_review) return stop("human_review");
   return stop(escalation ? "no_eligible_escalation" : "no_eligible_fallback");

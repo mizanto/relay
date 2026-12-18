@@ -11,8 +11,25 @@ import { gateDelegation } from "./delegation.ts";
 import { fingerprintCheckout, type GitFingerprint } from "./git-fingerprint.ts";
 import { planLaunch } from "./launch.ts";
 import { readHostConfig } from "./host-config.ts";
-import { defaultStateDirectory, needsFingerprint, StateError, withState } from "./state.ts";
+import { defaultStateDirectory, needsFingerprint, requestHash, StateError, withState, type MeteredOffer } from "./state.ts";
 import { readPolicy } from "./policy-file.ts";
+import { availabilityFor, refreshUsage, type UsageReaders } from "./usage.ts";
+import type { ResolvedRoute } from "../core/types.ts";
+
+/** How long the user's agreement to a metered offer stays valid. */
+export const CONFIRMATION_LIFETIME = 10 * 60 * 1000;
+
+const sameRoute = (a: ResolvedRoute, b: ResolvedRoute) =>
+  a.provider === b.provider && a.instance === b.instance && a.model === b.model && a.effort === b.effort;
+
+/** Why a confirmation doesn't apply to this route, or nothing when it does. */
+export function confirmationIssue(offer: MeteredOffer | undefined, hash: string, route: ResolvedRoute, now: number): string | undefined {
+  if (!offer || offer.used) return "confirmation_unknown";
+  if (offer.requestHash !== hash) return "confirmation_mismatch";
+  if (offer.createdAt > now || now - offer.createdAt > CONFIRMATION_LIFETIME) return "confirmation_expired";
+  if (!sameRoute(offer.route, route)) return "confirmation_route_changed";
+  return undefined;
+}
 
 function parseJson(text: string, label: string): unknown {
   try {
@@ -98,8 +115,8 @@ export function decideRoute(input: RouteInput, checkout: Checkout, onRecommendat
 
         const source = explicit ?? storedCatalog(state, scope);
         const catalog = source.catalog && routingCatalog(source.catalog, hosts, current, now);
-        const selected = selectRoute({ policy, request, catalog, now,
-          availability: { disabledUntil: state.disabledUntil(now) } });
+        const availability = availabilityFor(state, policy, now);
+        const selected = selectRoute({ policy, request, catalog, now, availability });
         const bounded = boundRefresh(state, scope, selected, { ...source, catalog }, policy, now);
         let recommendation = bounded.decision;
         if (recommendation.route && !launch) {
@@ -107,14 +124,32 @@ export function decideRoute(input: RouteInput, checkout: Checkout, onRecommendat
             policyVersion: recommendation.policyVersion };
         }
         onRecommendation?.(recommendation);
+        const hash = requestHash(request, current.id);
+        const metered = recommendation.action === "delegate" && recommendation.route?.usd !== undefined;
+        const issue = metered && request.confirm
+          ? confirmationIssue(state.meteredOffer(request.confirm), hash, recommendation.route!, now) : undefined;
+        if (issue) recommendation = { ...recommendation, reasons: [...recommendation.reasons, issue] };
         const gated = gateDelegation({ decision: recommendation, hosts, checkout, request, catalog,
-          decisionId: id, attempt: 1, isolation: launch?.isolation ?? "shared", now });
+          decisionId: id, attempt: 1, isolation: launch?.isolation ?? "shared", now,
+          confirmed: metered && request.confirm !== undefined && !issue });
         if (gated.decision.action === "delegate" && fingerprint === undefined && needsFingerprint(checkout, launch?.reservation)) {
           return { retry: "fingerprint" };
         }
         const decision = state.recordDecision({ id, checkout, now, reservation: launch?.reservation, request,
           category: category(policy), decision: gated.decision, fingerprint: fingerprint ?? undefined });
+        let meteredExtra = {};
+        if (metered && decision.route) {
+          if (decision.action === "delegate" && request.confirm) state.useMeteredOffer(request.confirm);
+          if (decision.action === "manual" && decision.reasons.at(-1) === "metered_confirmation") {
+            state.saveMeteredOffer(id, hash, decision.route, now);
+            const config = policy.providers[decision.route.provider]!;
+            meteredExtra = { metered: { usd: decision.route.usd, spentToday: availability.meteredSpent?.day?.[decision.route.provider] ?? 0,
+              maxUsdPerDay: config.max_usd_per_day, maxUsdPerDecision: config.max_usd_per_decision,
+              confirmWith: id, confirmWithinMinutes: CONFIRMATION_LIFETIME / 60_000 } };
+          }
+        }
         return { decision, extra: {
+          ...meteredExtra,
           ...(bounded.hint ? { refresh: bounded.hint satisfies RefreshHint } : {}),
           ...(gated.dispatch && decision.route && decision.action === "delegate" ? { dispatch: gated.dispatch } : {}),
           ...(gated.dispatch && decision.route && decision.action === "manual" ? { dispatch: gated.dispatch, dispatchPreview: true } : {}),
@@ -135,6 +170,7 @@ export function decideRoute(input: RouteInput, checkout: Checkout, onRecommendat
 type RouteOptions = Pick<RouteInput, "policyPath" | "directory" | "host" | "clean"> & {
   catalogPath?: string;
   allowsCheckout?: (checkout: Checkout) => boolean;
+  usageReaders?: UsageReaders;
 };
 
 export function routeRequest(request: Request, options: RouteOptions) {
@@ -157,6 +193,8 @@ export function routeRequest(request: Request, options: RouteOptions) {
   if (options.allowsCheckout && !options.allowsCheckout(checkout)) {
     return { result: decisionResult({ action: "stop", reasons: ["project_not_allowed"], excluded: [] }, id) };
   }
+  // Slow readers run before the transaction. Without a reading, routing is the same as before.
+  refreshUsage(policy, options.directory, Date.now(), options.usageReaders);
   let recommendation: Decision | undefined;
   try {
     const { decision, extra } = decideRoute({ ...options, request, explicit, id },

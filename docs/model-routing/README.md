@@ -14,7 +14,7 @@ Research and proposed design • December 15, 2026 • for one user across all p
 
 Relay recommends an eligible model and reasoning configuration for a caller-defined task. Keep policy, capability checks, availability, billing eligibility and bounded alternative selection independent of the harness. Adapters translate evidence and parameters. The parent owns delegation, prompts, planning, verification and recovery. Preserve required host safeguards until equivalent protection is demonstrated. New providers must work without a new executor, task store or supervisor. If safety cannot be established, withhold automatic dispatch.
 
-Managed launches, a supervisor, checkpoint storage and quota-headroom scoring are out of scope. The parent or harness owns manual handoff and recovery.
+Managed launches, a supervisor, checkpoint storage and quota-headroom scoring are out of scope. Fixed usage reserves and a weekly pace margin are not scoring: they only exclude or demote one provider at a time ([provider usage limits](policy.md#provider-usage-limits)). The parent or harness owns manual handoff and recovery.
 
 ## What it would look like
 

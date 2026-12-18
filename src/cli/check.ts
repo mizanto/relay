@@ -10,6 +10,20 @@ import { readPolicy } from "./policy-file.ts";
 import { defaultStateDirectory, StateError, withState, type StoredCatalog } from "./state.ts";
 import { printResult, stateDirectoryOption } from "./status.ts";
 import { clientNames, detectClientVersions, relayVersion } from "./versions.ts";
+import type { Policy } from "../core/policy.ts";
+import type { ProviderUsage } from "../core/usage.ts";
+import { refreshUsage, usageReport, type UsageReaders } from "./usage.ts";
+
+const clock = (time: number) => new Date(time).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+
+export function usageDetail(entry: ProviderUsage, now: number): string {
+  const minutes = Math.max(0, Math.round((now - entry.observedAt) / 60_000));
+  const windows = entry.windows.map(({ kind, usedPercent, resetsAt }) =>
+    `${kind} ${Math.round(usedPercent)}% used, resets ${clock(resetsAt)}`);
+  const state = entry.state === "low" || entry.state === "blocked" ? `${entry.state} until ${clock(entry.until!)}`
+    : entry.state === "pace" ? `${entry.ahead} points ahead of the week` : entry.state;
+  return [`${entry.source}, ${minutes} min old`, ...windows, state].join("; ");
+}
 
 type Status = "ok" | "warn" | "fail";
 type Check = { name: string; status: Status; detail: string };
@@ -43,6 +57,7 @@ export function runCheck(args: string[]): number {
 }
 
 type CheckOptions = {
+  usageReaders?: UsageReaders;
   policyPath: string;
   project?: string;
   host: string;
@@ -56,9 +71,11 @@ export function checkSetup(options: CheckOptions) {
   add("relay", "ok", relayVersion());
   const now = Date.now();
 
+  let policy: Policy | undefined;
   try {
-    const policy = readPolicy(options.policyPath);
+    policy = readPolicy(options.policyPath);
     add("policy", "ok", `version ${policy.version}, ${Object.keys(policy.tasks).length} tasks`);
+    refreshUsage(policy, options.directory, now, options.usageReaders);
   } catch (error) {
     add("policy", "fail", error instanceof Error ? error.message : "invalid");
   }
@@ -114,11 +131,19 @@ export function checkSetup(options: CheckOptions) {
 
   try {
     let stored: StoredCatalog | undefined;
+    let usage: ProviderUsage[] = [];
     withState(options.directory, (state) => {
       state.disabledUntil(now);
       stored = project ? state.catalog(options.host, project.id) : undefined;
+      if (policy) usage = usageReport(state, policy, now);
     });
     add("state", "ok", "readable and writable");
+    for (const [provider, config] of Object.entries(policy?.providers ?? {})) {
+      if (!config.usage?.length) continue;
+      const entry = usage.find((candidate) => candidate.provider === provider);
+      if (!entry) add(`usage:${provider}`, "ok", "no reading, so routing ignores usage");
+      else add(`usage:${provider}`, ["low", "blocked", "pace"].includes(entry.state) ? "warn" : "ok", usageDetail(entry, now));
+    }
     if (project) {
       if (!stored) {
         add("catalog", "warn", "no stored catalog for this host and project");

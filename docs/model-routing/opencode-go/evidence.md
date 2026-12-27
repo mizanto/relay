@@ -1,6 +1,6 @@
 # OpenCode Go model evidence
 
-Research snapshot · 16 December 2026 · [Design](README.md) · [Proposed routes](routes.md) · [Evaluation](pilot.md)
+Research snapshot · 16 December 2026 · Claude 5.6 results added 27 December 2026 · [Design](README.md) · [Proposed routes](routes.md) · [Evaluation](pilot.md)
 
 ## Catalog and rates
 
@@ -51,7 +51,7 @@ HY4 Flash is an attractive cost control. At equal workload its Go share is lower
 
 ## A · Engineering and repository questions
 
-Independent Artificial Analysis Coding Agent Index v2.1 component scores, rounded as displayed. Sources are [Codex and Muse Code](https://artificialanalysis.ai/agents/coding-agents/comparisons/codex-vs-muse-code), [DSH and OpenCode](https://artificialanalysis.ai/agents/coding-agents/comparisons/deepseek-harness-vs-opencode) and [Claude Code and OpenCode](https://artificialanalysis.ai/agents/coding-agents/comparisons/claude-code-vs-opencode). FC denotes FrontierCode-AA 2.0, TB Terminal-Bench 4.1 and QA SWE-Atlas-QnA-AA. Times and total tokens are per task across the suite. Both live leaderboards in this document were read on 16 December 2026. Individual publication dates were unavailable. Harness patch versions and run variance remain unknown.
+Independent Artificial Analysis Coding Agent Index v2.1 component scores, rounded as displayed. Sources are [Codex and Muse Code](https://artificialanalysis.ai/agents/coding-agents/comparisons/codex-vs-muse-code), [DSH and OpenCode](https://artificialanalysis.ai/agents/coding-agents/comparisons/deepseek-harness-vs-opencode) and [Claude Code and OpenCode](https://artificialanalysis.ai/agents/coding-agents/comparisons/claude-code-vs-opencode). FC denotes FrontierCode-AA 2.0, TB Terminal-Bench 4.1 and QA SWE-Atlas-QnA-AA. Times and total tokens are per task across the suite. Unless a section gives another date, both live leaderboards in this document were read on 16 December 2026. Individual publication dates were unavailable. Harness patch versions and run variance remain unknown.
 
 | Model | Harness and effort | FC | TB | QA | Time | Tokens |
 |---|---|---:|---:|---:|---:|---:|
@@ -70,6 +70,31 @@ Independent Artificial Analysis Coding Agent Index v2.1 component scores, rounde
 
 **QA** supports trialling Ember against Terra on bounded exploration. Its context size alone would be weak evidence. Test citations, omitted dependencies and repeated reads. **TB** supports a Flash trial against Sol Low for reproducible fixes and against Haiku for tests. **FC** cautions against replacing Sol Medium for whole features. Flash used nearly seven times Sol Medium's tokens and over twice the time in these systems. Cache reuse could change the economics considerably. The [December 14 update](https://api-docs.deepseek.com/news/news261214/) makes older Flash scores unsafe proxies. Different tools, fallback, effort and context management confound all cross-agent comparisons. No row measures T3 at the proposed Go settings.
 
+### Claude 5.6 update, 27 December 2026
+
+[Claude Code and Codex comparison](https://artificialanalysis.ai/agents/coding-agents/comparisons/claude-code-vs-codex), Artificial Analysis Coding Agent Index v2.1, read on 27 December 2026. FC, TB and QA are the same benchmark versions as above. Cost is the estimated API price per task. The 5.5 rows remain for comparison.
+
+| Model | Effort | Index | FC | TB | QA | API $ per task | Minutes |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Claude Opus 5.6 | high | 59 | 54 | 65 | 58 | 2.06 | 18.2 |
+| Claude Opus 5.6 | medium | 58 | 53 | 63 | 57 | 1.64 | 14.9 |
+| Claude Opus 5.5 | medium | 47 | 26 | 54 | 60 | 1.88 | 17.4 |
+| Claude Sonnet 5.6 | high | 54 | 51 | 58 | 52 | 1.00 | 17.6 |
+| Claude Sonnet 5.6 | medium | 50 | 43 | 57 | 51 | 0.66 | 15.4 |
+| Claude Sonnet 5.6 | low | 48 | 43 | 54 | 48 | 0.51 | 12.9 |
+| Claude Sonnet 5.5 | medium | 29 | 12 | 34 | 42 | 0.63 | 11.1 |
+| GPT-6.3 Astra | medium | 50 | 40 | 63 | 47 | 1.05 | 8.1 |
+| GPT-6.2 Sol | high | 47 | 38 | 54 | 51 | 0.76 | 10.6 |
+| GPT-6.2 Sol | medium | 45 | 36 | 49 | 50 | 0.57 | 8.4 |
+| GPT-6.2 Sol | low | 37 | 28 | 41 | 42 | 0.33 | 7.2 |
+
+Limits:
+
+- Claude models ran in Claude Code and OpenAI models in Codex, so model and harness effects can't be separated. The source gives no uncertainty or run counts. API dollars don't measure subscription usage.
+- [CodeReviewBench](https://codereviewbench.com/leaderboard) had no Opus 5.6 or Sonnet 5.6 result on this date. The 5.5 review scores below don't carry over to 5.6.
+- The Opus escalation for document analysis (policy row 10) rests on Harvey LAB 2.0 Elo [published by Anthropic](https://www.anthropic.com/claude-opus-5-6): Opus 5.6 2219, Sonnet 5.6 2109 and Astra 1996. The page reports each model's highest effort, not Medium. This is weak evidence for general document work.
+- Policy rows 28, 30, 31, 35 and 36 are indirect transfers from coding results.
+
 ## R · Finding defects
 
 [CodeReviewBench](https://codereviewbench.com/leaderboard), independent Kodus balanced single-agent mode, 30 PRs, 245 known defects, Opus 5.5 judge. No numbered release, per-run time or total token count provided in the table. Effort unspecified except Luna at vendor default. Values are precision / recall percentages.
@@ -81,6 +106,8 @@ Independent Artificial Analysis Coding Agent Index v2.1 component scores, rounde
 | Claude Opus 5.5 | 75.3 / 29.8 | DeepSeek V4.1 Flash 1214 | 66.2 / 37.5 |
 | GPT-6 Luna | 84.6 / 4.5 | GLM-5.3 | 74.8 / 35.1 |
 | DeepSeek V4 Pro | 70.7 / 23.7 | GLM-5.3 Flash | 69.4 / 30.6 |
+
+The table is the 16 December reading. On 27 December precision was unchanged for these models, but recall was up to 1.2 points lower: Astra 57.6, Kimi 50.8, Ember 41.2, Opus 5.5 29.2 and Sonnet 5.5 26.4.
 
 Astra and Kimi recall intervals overlap (49.8–68.5 and 45.3–59.0). Kimi warrants a routine review pilot. Its missed defects still require independent checks. Luna's precision masks low coverage. The board's Sol is 6.1. Exclude it from comparisons to 6.2. None of these scores validate security sign-off or verification of another reviewer's findings.
 

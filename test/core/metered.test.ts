@@ -55,7 +55,7 @@ test("a metered route is offered only when every included route is unavailable",
 test("an included route excluded for a capability keeps the metered route out", () => {
   const snapshot = catalog();
   snapshot.providers.find(({ provider }) => provider === "anthropic")!.models
-    .find(({ model }) => model === "claude-sonnet-5-5")!.efforts = ["low"];
+    .find(({ model }) => model === "claude-sonnet-5-6")!.efforts = ["low"];
   const decision = selectRoute({ policy, request, catalog: snapshot, now,
     availability: { disabledUntil: { openai: now + hour, "opencode-go": now + hour } } });
   assert.equal(decision.action, "stop");

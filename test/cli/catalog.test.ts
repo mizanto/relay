@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { syntheticCapabilities } from "../fixtures/synthetic-capabilities.ts";
 
 const entry = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
-const t3 = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/t3/${name}`, import.meta.url), "utf8"));
 
 function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "relay-catalog-"));
@@ -43,9 +43,9 @@ function fixture(t: TestContext) {
     try { return db.prepare(query).all(); } finally { db.close(); }
   };
   const shortRaw = () => {
-    const raw = t3("capabilities-full.json");
+    const raw = syntheticCapabilities("capabilities-full.json");
     raw.providers[0].models = raw.providers[0].models.filter(({ id }: { id: string }) => id !== "gpt-6.3-astra");
-    raw.providers[1].models = raw.providers[1].models.filter(({ id }: { id: string }) => id !== "claude-opus-5-5");
+    raw.providers[1].models = raw.providers[1].models.filter(({ id }: { id: string }) => id !== "claude-opus-5-6");
     raw.providers[0].omittedModels = 1;
     raw.providers[1].omittedModels = 1;
     return raw;
@@ -56,7 +56,7 @@ function fixture(t: TestContext) {
 test("an import stores only policy fields, separately for each host and project", (t) => {
   const f = fixture(t);
   const [a, b] = f.projects;
-  const raw = t3("capabilities-full.json");
+  const raw = syntheticCapabilities("capabilities-full.json");
   raw.providers[0].displayName = "DISPLAY_MARKER";
   raw.providers[0].models[0].label = "LABEL_MARKER";
   raw.providers[0].constraints = ["CONSTRAINT_MARKER"];
@@ -86,7 +86,7 @@ test("an import stores only policy fields, separately for each host and project"
 
 test("an explicit --catalog replaces the stored catalog", (t) => {
   const f = fixture(t);
-  assert.equal(f.importCatalog(f.projects[0], t3("capabilities-full.json")).status, 0);
+  assert.equal(f.importCatalog(f.projects[0], syntheticCapabilities("capabilities-full.json")).status, 0);
   assert.equal(f.route(f.projects[0]).action, "manual");
   assert.deepEqual(f.route(f.projects[0], undefined, "--catalog", join(f.dir, "missing.json")).reasons, ["catalog_missing"]);
 });
@@ -98,10 +98,10 @@ test("invalid capabilities, versions, and arguments are rejected with diagnostic
   assert.equal(bad.stdout, "");
   assert.match(bad.stderr, /providers\.0\.providerInstanceId/);
   assert.doesNotMatch(bad.stderr, /SECRET_MARKER/);
-  assert.equal(f.importCatalog(f.projects[0], t3("capabilities-full.json"), "--codex-version", "not a version").status, 1);
-  assert.match(f.importCatalog(f.projects[0], t3("capabilities-full.json"), "--opencode-version", "not a version").stderr,
+  assert.equal(f.importCatalog(f.projects[0], syntheticCapabilities("capabilities-full.json"), "--codex-version", "not a version").status, 1);
+  assert.match(f.importCatalog(f.projects[0], syntheticCapabilities("capabilities-full.json"), "--opencode-version", "not a version").stderr,
     /Invalid --opencode-version/);
-  assert.equal(f.run(["catalog", "import", "--policy", f.policy], t3("capabilities-full.json")).status, 1);
+  assert.equal(f.run(["catalog", "import", "--policy", f.policy], syntheticCapabilities("capabilities-full.json")).status, 1);
 });
 
 test("a short list asks for one search per hidden model and never loops", (t) => {
@@ -110,10 +110,10 @@ test("a short list asks for one search per hidden model and never loops", (t) =>
   assert.equal(f.importCatalog(a, f.shortRaw()).status, 0);
   const first = f.route(a);
   assert.deepEqual([first.action, first.reasons], ["refresh_catalog", ["catalog_short_list"]]);
-  assert.deepEqual(first.refresh.search.sort(), ["claude-opus-5-5", "gpt-6.3-astra"]);
+  assert.deepEqual(first.refresh.search.sort(), ["claude-opus-5-6", "gpt-6.3-astra"]);
 
   // Confirming the primary resolves the request while opus is still hidden.
-  assert.equal(f.importCatalog(a, t3("capabilities-search.json"), "--search", "gpt-6.3-astra").status, 0);
+  assert.equal(f.importCatalog(a, syntheticCapabilities("capabilities-search.json"), "--search", "gpt-6.3-astra").status, 0);
   for (const result of [f.route(a), f.route(a)]) {
     assert.equal(result.action, "manual");
     assert.equal(result.route.role, "astra");
@@ -131,9 +131,9 @@ test("import lists hidden policy models and reports confirmed absences separatel
   assert.equal(imported.status, 0, imported.stderr);
   const output = JSON.parse(imported.stdout);
   assert.deepEqual(output.search, ["gpt-6.3-astra"]);
-  assert.deepEqual(output.providers[1].absent, ["claude-opus-5-5"]);
+  assert.deepEqual(output.providers[1].absent, ["claude-opus-5-6"]);
 
-  const searched = f.importCatalog(a, t3("capabilities-search-absent.json"), "--search", "gpt-6.3-astra");
+  const searched = f.importCatalog(a, syntheticCapabilities("capabilities-search-absent.json"), "--search", "gpt-6.3-astra");
   assert.equal(searched.status, 0, searched.stderr);
   const result = JSON.parse(searched.stdout);
   assert.deepEqual(result.search, []);
@@ -154,7 +154,7 @@ test("a refresh that does not resolve the problem becomes a stop", (t) => {
   assert.equal(f.route(a).action, "stop");
 
   // A catalog that resolves the problem clears it.
-  assert.equal(f.importCatalog(a, t3("capabilities-full.json")).status, 0);
+  assert.equal(f.importCatalog(a, syntheticCapabilities("capabilities-full.json")).status, 0);
   assert.equal(f.route(a).action, "manual");
   assert.equal(f.sql("SELECT count(*) AS total FROM catalog_refreshes")[0]?.total, 0);
 });
@@ -162,7 +162,7 @@ test("a refresh that does not resolve the problem becomes a stop", (t) => {
 test("a stale catalog is refreshed once", (t) => {
   const f = fixture(t);
   const [a] = f.projects;
-  assert.equal(f.importCatalog(a, t3("capabilities-full.json")).status, 0);
+  assert.equal(f.importCatalog(a, syntheticCapabilities("capabilities-full.json")).status, 0);
   const db = new DatabaseSync(join(f.state, "relay.sqlite"));
   const row = db.prepare("SELECT catalog FROM catalogs").get() as { catalog: string };
   const catalog = JSON.parse(row.catalog);
@@ -171,7 +171,7 @@ test("a stale catalog is refreshed once", (t) => {
   db.close();
   const stale = f.route(a);
   assert.deepEqual([stale.action, stale.reasons], ["refresh_catalog", ["catalog_stale"]]);
-  assert.equal(f.importCatalog(a, t3("capabilities-full.json")).status, 0);
+  assert.equal(f.importCatalog(a, syntheticCapabilities("capabilities-full.json")).status, 0);
   assert.equal(f.route(a).action, "manual");
 });
 
@@ -191,7 +191,7 @@ test("a search keeps the stored import time and does not count as another model'
   assert.equal(f.route(a).action, "refresh_catalog");
 
   // A search for a model that is not hidden does not resolve the short list, and it is no refresh.
-  const raw = t3("capabilities-full.json");
+  const raw = syntheticCapabilities("capabilities-full.json");
   for (const entry of raw.providers) entry.models = entry.models.filter(({ id }: { id: string }) => id === "gpt-6.1-terra");
   assert.equal(f.importCatalog(a, raw, "--search", "gpt-6.1-terra").status, 0);
   const after = f.sql("SELECT imported_at, catalog FROM catalogs")[0] as { imported_at: number; catalog: string };
@@ -206,14 +206,14 @@ test("a search keeps the stored client versions", (t) => {
   const [a] = f.projects;
   assert.equal(f.importCatalog(a, f.shortRaw(), "--t3-version", "0.1.16", "--codex-version", "1.2.3",
     "--opencode-version", "2.5.1").status, 0);
-  assert.equal(f.importCatalog(a, t3("capabilities-search.json"), "--search", "gpt-6.3-astra").status, 0);
+  assert.equal(f.importCatalog(a, syntheticCapabilities("capabilities-search.json"), "--search", "gpt-6.3-astra").status, 0);
   const stored = f.sql("SELECT versions FROM catalogs")[0] as { versions: string };
   assert.deepEqual(JSON.parse(stored.versions), { t3: "0.1.16", codex: "1.2.3", opencode: "2.5.1" });
 });
 
 test("a search without a current stored catalog is rejected", (t) => {
   const f = fixture(t);
-  const result = f.importCatalog(f.projects[0], t3("capabilities-search.json"), "--search", "gpt-6.3-astra");
+  const result = f.importCatalog(f.projects[0], syntheticCapabilities("capabilities-search.json"), "--search", "gpt-6.3-astra");
   assert.equal(result.status, 1);
   assert.match(result.stderr, /current stored catalog/);
 });

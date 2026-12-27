@@ -119,11 +119,11 @@ The agent runs `relay route --json` and passes the request on stdin. The request
   "route": { "role": "sonnet", "effort": "medium", "source": "fallback" },
   "reasons": ["independence_required"],
   "excluded": [{ "role": "sol", "reason": "same_provider_as_author" }],
-  "policyVersion": "2026-12-15.1",
+  "policyVersion": "2026-12-27.1",
   "dispatch": {
     "target": {
       "providerInstanceId": "claudeAgent",
-      "model": "claude-sonnet-5-5",
+      "model": "claude-sonnet-5-6",
       "options": { "effort": "medium", "fastMode": false }
     },
     "role": "review",
@@ -294,7 +294,7 @@ Without a current attestation, Relay returns `manual` for new tasks routed to Co
 The policy stays at `~/.config/model-routing/policy.toml`. Machine-specific instances and attestations go in `hosts.toml` beside it, so the policy remains portable and independent of clients.
 
 ```toml
-version = "2026-12-15.1"
+version = "2026-12-27.1"
 
 [limits]
 max_children = 2
@@ -317,7 +317,12 @@ max_effort = "medium"
 
 [roles.sonnet]
 provider = "anthropic"
-model = "claude-sonnet-5-5"
+model = "claude-sonnet-5-6"
+max_effort = "high"
+
+[roles.opus]
+provider = "anthropic"
+model = "claude-opus-5-6"
 max_effort = "high"
 
 [tasks.implement_feature]
@@ -325,7 +330,7 @@ row = 20
 label = "Implement a feature"
 primary = { role = "sol", effort = "medium" }
 fallback = [{ role = "sonnet", effort = "medium" }]
-escalation = [{ role = "sol", effort = "high" }]
+escalation = [{ role = "opus", effort = "medium" }, { role = "sol", effort = "high" }]
 human_review = false
 ```
 

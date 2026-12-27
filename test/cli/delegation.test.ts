@@ -11,9 +11,10 @@ import { gateDelegation } from "../../src/cli/delegation.ts";
 import { fingerprintCheckout } from "../../src/cli/git-fingerprint.ts";
 import { decideRoute } from "../../src/cli/route.ts";
 import { requestSchema } from "../../src/core/types.ts";
+import { syntheticCapabilities } from "../fixtures/synthetic-capabilities.ts";
 
 const entry = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
-const capabilities = JSON.parse(readFileSync(new URL("../fixtures/t3/capabilities-full.json", import.meta.url), "utf8"));
+const capabilities = syntheticCapabilities("capabilities-full.json");
 const goCapabilities = JSON.parse(readFileSync(new URL("../fixtures/t3/capabilities-opencode.json", import.meta.url), "utf8"));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args],
   { encoding: "utf8" });
@@ -227,7 +228,8 @@ test("an escalation after a failed check delegates once more, and a failed secon
   const escalation = f.report(id, 2, 1, "quality_failure", { request: f.write });
   assert.equal(escalation.action, "delegate");
   assert.equal(escalation.route.source, "escalation");
-  assert.equal(escalation.dispatch.target.options.reasoningEffort ?? escalation.dispatch.target.options.effort, "high");
+  assert.equal(escalation.dispatch.target.model, "claude-opus-5-6");
+  assert.equal(escalation.dispatch.target.options.effort, "medium");
   assert.equal(f.report(id, 3, 2, "started").action, "wait");
   const closed = f.report(id, 4, 2, "quality_failure", { request: f.write });
   assert.equal(closed.action, "stop");
@@ -520,7 +522,7 @@ test("a repeated offer after the attempt started or the decision closed returns 
 for (const [name, change, reason] of [
   ["the project leaves the allowlist", (f: Fixture) => f.setHosts({ allowed: [] }), "project_not_allowed"],
   ["billing expires", (f: Fixture) => f.setHosts({ allowed: [f.repo], verified: day(-40) }), "billing_unconfirmed"],
-  ["the provider is disabled", (f: Fixture) => f.cli(["provider", "disable", "openai", "--until",
+  ["the provider is disabled", (f: Fixture) => f.cli(["provider", "disable", "anthropic", "--until",
     new Date(Date.now() + 3_600_000).toISOString(), "--policy", f.policy]), "provider_disabled"],
   ["the catalog goes stale", (f: Fixture) => {
     const db = new DatabaseSync(join(f.state, "relay.sqlite"));

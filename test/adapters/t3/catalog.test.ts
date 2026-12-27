@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { importCapabilities } from "../../../src/adapters/t3/catalog.ts";
 import { buildDispatch } from "../../../src/adapters/t3/dispatch.ts";
@@ -10,9 +9,9 @@ import { parsePolicy } from "../../../src/core/policy.ts";
 import { selectRoute } from "../../../src/core/route.ts";
 import { catalogObservedFor } from "../../../src/core/types.ts";
 import type { Request } from "../../../src/core/types.ts";
+import { syntheticCapabilities } from "../../fixtures/synthetic-capabilities.ts";
 
 const policy = readPolicy(new URL("../../../config/policy.toml", import.meta.url));
-const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../../fixtures/t3/${name}`, import.meta.url), "utf8"));
 const now = Date.UTC(2026, 11, 15, 12);
 const hosts = { attestationDays: 30, allowedProjects: [], instances: {} };
 const checkout = { id: "project", path: "/project", git: true };
@@ -35,7 +34,7 @@ const goPolicy: typeof policy = {
 };
 
 test("OpenCode import keeps exact policy IDs and normalizes variants at standard speed", () => {
-  const raw = fixture("capabilities-opencode.json");
+  const raw = syntheticCapabilities("capabilities-opencode.json");
   const { catalog, diagnostics } = importCapabilities(raw, { policy: goPolicy, now });
   assert.deepEqual(diagnostics, []);
   assert.deepEqual(catalog.providers, [{
@@ -59,7 +58,7 @@ test("OpenCode import keeps exact policy IDs and normalizes variants at standard
 });
 
 test("the T3 adapter excludes metered and malformed Go role IDs from import and dispatch", () => {
-  const raw = fixture("capabilities-opencode.json");
+  const raw = syntheticCapabilities("capabilities-opencode.json");
   const invalid = [metered, "opencode-go/", "opencode-go/nested/model", "opencode-go/model name", "opencode-go/model\n"];
   const roles = { ...policy.roles };
   for (const [index, model] of invalid.entries()) {
@@ -77,7 +76,7 @@ test("the T3 adapter excludes metered and malformed Go role IDs from import and 
 });
 
 test("an explicit Go catalog retains only subscription model IDs", () => {
-  const { catalog } = importCapabilities(fixture("capabilities-opencode.json"), { policy, now });
+  const { catalog } = importCapabilities(syntheticCapabilities("capabilities-opencode.json"), { policy, now });
   const provider = catalog.providers[0]!;
   provider.models.push({ ...provider.models[0]!, model: metered });
   const project = resolveCheckout(process.cwd());
@@ -87,7 +86,7 @@ test("an explicit Go catalog retains only subscription model IDs", () => {
 });
 
 test("an OpenCode model without the requested high variant is excluded", () => {
-  const raw = fixture("capabilities-opencode.json");
+  const raw = syntheticCapabilities("capabilities-opencode.json");
   const { catalog } = importCapabilities(raw, { policy, now });
   assert.equal(route(catalog, { category: "explore_codebase" }).route?.model, ember);
 
@@ -98,7 +97,7 @@ test("an OpenCode model without the requested high variant is excluded", () => {
 });
 
 test("a full list reduces to policy models and leaves unreported capabilities absent", () => {
-  const raw = fixture("capabilities-full.json");
+  const raw = syntheticCapabilities("capabilities-full.json");
   raw.providers[0].displayName = "DISPLAY_MARKER";
   raw.providers[0].models[0].label = "LABEL_MARKER";
   raw.unexpected = "EXTRA_MARKER";
@@ -121,7 +120,7 @@ test("a full list reduces to policy models and leaves unreported capabilities ab
 });
 
 test("a model whose speed option cannot be standard is excluded", () => {
-  const raw = fixture("capabilities-full.json");
+  const raw = syntheticCapabilities("capabilities-full.json");
   raw.providers[0].models.find(({ id }: { id: string }) => id === "gpt-6.3-astra")
     .options.find(({ id }: { id: string }) => id === "serviceTier").values = ["fast"];
   const { catalog } = importCapabilities(raw, { policy, now });
@@ -131,7 +130,7 @@ test("a model whose speed option cannot be standard is excluded", () => {
 });
 
 test("a model without the effort option is excluded rather than assumed", () => {
-  const raw = fixture("capabilities-full.json");
+  const raw = syntheticCapabilities("capabilities-full.json");
   const astra = raw.providers[0].models.find(({ id }: { id: string }) => id === "gpt-6.3-astra");
   astra.options = astra.options.filter(({ id }: { id: string }) => id !== "reasoningEffort");
   const { catalog } = importCapabilities(raw, { policy, now });
@@ -139,7 +138,7 @@ test("a model without the effort option is excluded rather than assumed", () => 
 });
 
 test("unknown drivers, disabled instances, and empty catalogs are excluded", () => {
-  const raw = fixture("capabilities-full.json");
+  const raw = syntheticCapabilities("capabilities-full.json");
   raw.providers.push({ ...structuredClone(raw.providers[0]), providerInstanceId: "other", driverKind: "mystery" });
   raw.providers[1].canRunChildTask = false;
   const { catalog, diagnostics } = importCapabilities(raw, { policy, now });
@@ -155,13 +154,13 @@ test("unknown drivers, disabled instances, and empty catalogs are excluded", () 
 });
 
 test("the driver table also filters explicit catalogs", () => {
-  const { catalog } = importCapabilities(fixture("capabilities-full.json"), { policy, now });
+  const { catalog } = importCapabilities(syntheticCapabilities("capabilities-full.json"), { policy, now });
   const unknown = { ...catalog, providers: [{ ...catalog.providers[0]!, provider: "mystery" }] };
   assert.deepEqual(routingCatalog(unknown, hosts, checkout, now).providers, []);
 });
 
 test("two instances of one provider need the host configuration to choose", () => {
-  const raw = fixture("capabilities-full.json");
+  const raw = syntheticCapabilities("capabilities-full.json");
   raw.providers.push({ ...structuredClone(raw.providers[0]), providerInstanceId: "codex-second" });
   const ambiguous = importCapabilities(raw, { policy, now });
   assert.deepEqual(ambiguous.catalog.providers.map(({ provider }) => provider), ["anthropic"]);
@@ -171,14 +170,14 @@ test("two instances of one provider need the host configuration to choose", () =
 });
 
 test("a model hidden by a short list is not absent until a search confirms it", () => {
-  const short = importCapabilities(fixture("capabilities-short.json"), { policy, now });
+  const short = importCapabilities(syntheticCapabilities("capabilities-short.json"), { policy, now });
   assert.deepEqual(short.catalog.providers.map(({ coverage }) => coverage), ["short", "short"]);
   const hidden = route(short.catalog);
   assert.equal(hidden.action, "refresh_catalog");
   assert.deepEqual(hidden.reasons, ["catalog_short_list"]);
   assert.deepEqual(hidden.excluded.map(({ role }) => role), ["astra", "opus"]);
 
-  const found = importCapabilities(fixture("capabilities-search.json"), {
+  const found = importCapabilities(syntheticCapabilities("capabilities-search.json"), {
     policy, now: now + 1000, search: "gpt-6.3-astra", previous: short.catalog });
   assert.deepEqual(found.catalog.providers[0]!.models.map(({ model }) => model), ["gpt-6.2-sol", "gpt-6.3-astra"]);
   assert.equal(found.catalog.providers[0]!.coverage, "short");
@@ -186,7 +185,7 @@ test("a model hidden by a short list is not absent until a search confirms it", 
   assert.equal(resolved.action, "delegate");
   assert.equal(resolved.route?.role, "astra");
 
-  const absent = importCapabilities(fixture("capabilities-search-absent.json"), {
+  const absent = importCapabilities(syntheticCapabilities("capabilities-search-absent.json"), {
     policy, now: now + 1000, search: "gpt-6.3-astra", previous: short.catalog });
   assert.deepEqual(absent.catalog.providers[0]!.absent, ["gpt-6.3-astra"]);
   const afterAbsent = selectRoute({ policy, request, catalog: absent.catalog, now: now + 1000 });
@@ -199,27 +198,27 @@ test("a model hidden by a short list is not absent until a search confirms it", 
 });
 
 test("a search that is cut off by the list limit does not confirm absence", () => {
-  const raw = fixture("capabilities-search-absent.json");
+  const raw = syntheticCapabilities("capabilities-search-absent.json");
   raw.providers[0].omittedModels = 5;
-  const previous = importCapabilities(fixture("capabilities-short.json"), { policy, now }).catalog;
+  const previous = importCapabilities(syntheticCapabilities("capabilities-short.json"), { policy, now }).catalog;
   const { catalog } = importCapabilities(raw, { policy, now: now + 1000, search: "gpt-6.3-astra", previous });
   assert.equal(catalog.providers[0]!.absent, undefined);
 });
 
 test("a search needs a current catalog to extend", () => {
-  const short = importCapabilities(fixture("capabilities-short.json"), { policy, now });
+  const short = importCapabilities(syntheticCapabilities("capabilities-short.json"), { policy, now });
   const later = now + 7 * 86_400_000;
   const search = (previous?: typeof short.catalog, at = later) => () => importCapabilities(
-    fixture("capabilities-search.json"), { policy, now: at, search: "gpt-6.3-astra", previous });
+    syntheticCapabilities("capabilities-search.json"), { policy, now: at, search: "gpt-6.3-astra", previous });
   assert.doesNotThrow(search(short.catalog, later - 1));
   assert.throws(search(short.catalog), /current stored catalog/);
   assert.throws(search(undefined, now), /current stored catalog/);
 });
 
 test("a search keeps the catalog's age and records only the searched model", () => {
-  const short = importCapabilities(fixture("capabilities-short.json"), { policy, now });
+  const short = importCapabilities(syntheticCapabilities("capabilities-short.json"), { policy, now });
   const at = now + 7 * 86_400_000 - 1;
-  const found = importCapabilities(fixture("capabilities-search.json"), {
+  const found = importCapabilities(syntheticCapabilities("capabilities-search.json"), {
     policy, now: at, search: "gpt-6.3-astra", previous: short.catalog });
   assert.equal(found.catalog.observedAt, now);
   assert.deepEqual(found.catalog.searched, { "gpt-6.3-astra": at });
@@ -231,8 +230,8 @@ test("a search keeps the catalog's age and records only the searched model", () 
 });
 
 test("a search result without a provider keeps that provider's earlier data", () => {
-  const full = importCapabilities(fixture("capabilities-full.json"), { policy, now });
-  const raw = fixture("capabilities-search.json");
+  const full = importCapabilities(syntheticCapabilities("capabilities-full.json"), { policy, now });
+  const raw = syntheticCapabilities("capabilities-search.json");
   raw.providers = raw.providers.filter(({ driverKind }: { driverKind: string }) => driverKind === "codex");
   const found = importCapabilities(raw, { policy, now: now + 1000, search: "gpt-6.3-astra", previous: full.catalog });
   assert.deepEqual(found.catalog.providers.find(({ provider }) => provider === "anthropic"),
@@ -241,7 +240,7 @@ test("a search result without a provider keeps that provider's earlier data", ()
 });
 
 test("a stale stored catalog asks for a refresh", () => {
-  const { catalog } = importCapabilities(fixture("capabilities-full.json"), { policy, now });
+  const { catalog } = importCapabilities(syntheticCapabilities("capabilities-full.json"), { policy, now });
   const decision = selectRoute({ policy, request, catalog, now: now + 7 * 86_400_000 });
   assert.deepEqual([decision.action, decision.reasons], ["refresh_catalog", ["catalog_stale"]]);
 });

@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { syntheticCapabilities } from "../fixtures/synthetic-capabilities.ts";
 
 const entry = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
 const seed = fileURLToPath(new URL("../fixtures/active-decision.ts", import.meta.url));
@@ -53,7 +54,17 @@ function fixture(t: TestContext, access = "write", reportTime?: number) {
     const db = new DatabaseSync(path, { readOnly: true });
     try { return db.prepare(query).get(); } finally { db.close(); }
   };
-  return { id, request, project, report, cli, sql, path, policy, catalog, directory, hosts, temp };
+  /** The same catalog without Opus, so only Sol High could take an escalation. */
+  const catalogWithoutOpus = () => {
+    const reduced = JSON.parse(readFileSync(catalog, "utf8"));
+    for (const provider of reduced.providers) {
+      provider.models = provider.models.filter(({ model }: { model: string }) => model !== "claude-opus-5-6");
+    }
+    const file = join(temp, "catalog-without-opus.json");
+    writeFileSync(file, JSON.stringify(reduced));
+    return file;
+  };
+  return { id, request, project, report, cli, sql, path, policy, catalog, catalogWithoutOpus, directory, hosts, temp };
 }
 
 test("reports are ordered, idempotent and keep slots across fallback and escalation", (t) => {
@@ -75,7 +86,8 @@ test("reports are ordered, idempotent and keep slots across fallback and escalat
   assert.equal(escalation.dispatch.clientRequestId, `relay:${f.id}:2`);
   assert.equal(escalation.dispatch.isolation, "shared");
   assert.equal(escalation.dispatch.target.providerInstanceId, escalation.route.instance);
-  assert.equal(escalation.dispatch.target.options.reasoningEffort ?? escalation.dispatch.target.options.effort, "high");
+  assert.equal(escalation.dispatch.target.model, "claude-opus-5-6");
+  assert.equal(escalation.dispatch.target.options.effort, "medium");
   assert.deepEqual(f.report(5, 1, "quality_failure", { request: f.request }), { ...escalation, duplicate: true });
   assert.equal(f.cli(["status"]).slots.length, 1);
   assert.equal(f.report(6, 1, "passed").reason, "report_out_of_order");
@@ -134,7 +146,7 @@ test("confirmed failures disable providers, while refresh and rejections spend n
   assert.equal(fallback.route.source, "fallback");
   assert.equal(f.cli(["status"]).slots.length, 1);
   assert.equal(f.report(3, 2, "started").action, "wait");
-  const failed = f.report(4, 2, "quality_failure", { request: f.request });
+  const failed = f.report(4, 2, "quality_failure", { request: f.request }, f.catalogWithoutOpus());
   assert.equal(failed.reason, "no_eligible_escalation");
   assert.equal(f.cli(["status"]).slots.length, 0);
   assert.equal(f.sql("SELECT count(*) AS total FROM attempts WHERE kind = 'rejected'")?.total, 1);
@@ -337,7 +349,7 @@ test("an options rejection followed by a catalog that predates it stops", (t) =>
 
 test("a search for another model is no refresh after an options rejection", (t) => {
   const f = fixture(t);
-  const raw = JSON.parse(readFileSync(new URL("../fixtures/t3/capabilities-full.json", import.meta.url), "utf8"));
+  const raw = syntheticCapabilities("capabilities-full.json");
   const stored = (sequence: number, kind: string, fields: object = {}) =>
     f.cli(["report", f.id, "--policy", f.policy], { sequence, attempt: 1, kind, ...fields });
   assert.equal(f.cli(["catalog", "import", "--policy", f.policy, "--project", f.project], raw).action, "imported");
@@ -379,7 +391,7 @@ test("every transition may refresh the catalog once and then stops", (t) => {
 
 test("reports use the stored catalog unless --catalog replaces it", (t) => {
   const f = fixture(t);
-  const raw = JSON.parse(readFileSync(new URL("../fixtures/t3/capabilities-full.json", import.meta.url), "utf8"));
+  const raw = syntheticCapabilities("capabilities-full.json");
   const stored = (sequence: number, kind: string, fields: object = {}) =>
     f.cli(["report", f.id, "--policy", f.policy], { sequence, attempt: 1, kind, ...fields });
   assert.equal(f.cli(["catalog", "import", "--policy", f.policy, "--project", f.project], raw).action, "imported");
@@ -652,15 +664,23 @@ test("T3 failures translate to rejections, permission stops, and holds", (t) => 
 });
 
 test("when Sol is rejected as unavailable and the fallback fails its check, Relay doesn't propose Sol High", (t) => {
-  const f = fixture(t);
-  const fallback = f.report(1, 1, "t3_failure", { failure: { code: "model_unavailable" }, request: f.request });
-  assert.equal(fallback.route.model, "claude-sonnet-5-5");
-  assert.equal(f.report(2, 2, "started").action, "wait");
-  const result = f.report(3, 2, "t3_result", { result: { ...t3("completed"), executedModel: "claude-sonnet-5-5" },
-    check: "failed", request: f.request });
-  assert.equal(result.action, "stop");
-  assert.equal(result.reason, "no_eligible_escalation");
-  assert.equal(f.cli(["status"]).slots.length, 0);
+  const failFallback = (withOpus: boolean) => {
+    const f = fixture(t);
+    const fallback = f.report(1, 1, "t3_failure", { failure: { code: "model_unavailable" }, request: f.request });
+    assert.equal(fallback.route.model, "claude-sonnet-5-6");
+    assert.equal(f.report(2, 2, "started").action, "wait");
+    const result = f.report(3, 2, "t3_result", { result: { ...t3("completed"), executedModel: "claude-sonnet-5-6" },
+      check: "failed", request: f.request }, withOpus ? f.catalog : f.catalogWithoutOpus());
+    return { result, slots: f.cli(["status"]).slots.length };
+  };
+  const stopped = failFallback(false);
+  assert.equal(stopped.result.action, "stop");
+  assert.equal(stopped.result.reason, "no_eligible_escalation");
+  assert.equal(stopped.slots, 0);
+  const escalated = failFallback(true);
+  assert.equal(escalated.result.action, "delegate");
+  assert.equal(escalated.result.route.model, "claude-opus-5-6");
+  assert.equal(escalated.slots, 1);
 });
 
 test("task text, replies, and error messages from T3 never reach the database or the output", (t) => {

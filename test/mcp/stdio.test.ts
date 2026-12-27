@@ -9,6 +9,7 @@ import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { readPolicy } from "../../src/cli/policy-file.ts";
+import { syntheticCapabilities } from "../fixtures/synthetic-capabilities.ts";
 
 const cli = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
 const mcp = fileURLToPath(new URL("../../dist/mcp/main.js", import.meta.url));
@@ -76,7 +77,7 @@ verified_on = ${verified}
   const policy = join(root, "policy.toml");
   copyFileSync(new URL("../../config/policy.toml", import.meta.url), policy);
   const args = ["--policy", policy, "--state-dir", join(root, "state")];
-  const input = readFileSync(new URL("../fixtures/t3/capabilities-full.json", import.meta.url));
+  const input = JSON.stringify(syntheticCapabilities("capabilities-full.json"));
   execFileSync(process.execPath, [cli, "catalog", "import", "--project", project, ...args], { input });
   const [first, second] = await Promise.all([connect(t, args), connect(t, args)]);
   const list = (await first.request("tools/list")).result.tools;

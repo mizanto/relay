@@ -11,9 +11,10 @@ import { withState } from "../../src/cli/state.ts";
 import { refreshUsage } from "../../src/cli/usage.ts";
 import type { UsageSnapshot } from "../../src/core/usage.ts";
 import { documentedMeteredPolicy } from "../fixtures/metered-policy.ts";
+import { syntheticCapabilities } from "../fixtures/synthetic-capabilities.ts";
 
 const entry = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
-const capabilities = JSON.parse(readFileSync(new URL("../fixtures/t3/capabilities-full.json", import.meta.url), "utf8"));
+const capabilities = syntheticCapabilities("capabilities-full.json");
 const shippedPolicy = readFileSync(new URL("../../config/policy.toml", import.meta.url), "utf8");
 const hour = 3_600_000;
 const day = () => new Date().toISOString().slice(0, 10);

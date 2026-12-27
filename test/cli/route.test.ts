@@ -41,7 +41,7 @@ test("a project outside the allowlist gets a manual recommendation with a dispat
   assert.match(decision.decisionId, /^[0-9a-f-]{36}$/);
   assert.equal(decision.dispatchPreview, true);
   assert.deepEqual(decision.dispatch, {
-    target: { providerInstanceId: "sample-anthropic", model: "claude-sonnet-5-5",
+    target: { providerInstanceId: "sample-anthropic", model: "claude-sonnet-5-6",
       options: { effort: "medium", fastMode: false } },
     role: "review", isolation: "shared", mode: "async", clientRequestId: `relay:${decision.decisionId}:1`,
   });

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { checkNode } from "../../src/cli/check.ts";
 import { resolveCheckout } from "../../src/cli/checkout.ts";
 import { withState } from "../../src/cli/state.ts";
+import { syntheticCapabilities } from "../fixtures/synthetic-capabilities.ts";
 
 const entry = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
 
@@ -112,9 +113,9 @@ test("a current attestation and a stored catalog are reported without exposing d
   const today = new Date().toISOString().slice(0, 10);
   writeFileSync(join(f.dir, "hosts.toml"), `[t3.instances.codex]\nprovider = "openai"\nsign_in = "subscription"\n`
     + `billing = "included_only"\nverified_on = ${today}\n`);
-  const capabilities = readFileSync(new URL("../fixtures/t3/capabilities-full.json", import.meta.url), "utf8");
+  const capabilities = JSON.stringify(syntheticCapabilities("capabilities-full.json"));
   const imported = spawnSync(process.execPath, [entry, "catalog", "import", "--policy", f.policy, "--project", f.project,
-    "--state-dir", f.state, "--codex-version", "1.2.0", "--opencode-version", "2.5.0"],
+    "--state-dir", f.state, "--codex-version", "1.2.0", "--claude-version", "2.1.332", "--opencode-version", "2.5.0"],
   { input: capabilities, encoding: "utf8" });
   assert.equal(imported.status, 0, imported.stderr);
   const { output } = f.run("--project", f.project);

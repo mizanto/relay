@@ -13,12 +13,12 @@ const request: Request = {
   needs: ["shell"], project: "/checkout", depth: 0,
 };
 
-function catalog(): Catalog {
+function catalog(source = policy): Catalog {
   return {
     observedAt: now,
-    providers: Object.keys(policy.providers).map((provider) => ({
+    providers: Object.keys(source.providers).map((provider) => ({
       provider, instance: `${provider}-instance`, coverage: "complete",
-      models: Object.values(policy.roles).filter((role) => role.provider === provider).map((role) => ({
+      models: Object.values(source.roles).filter((role) => role.provider === provider).map((role) => ({
         model: role.model, efforts: ["low", "medium", "high"], tools: ["shell"],
         inputs: ["text", "image"], standardSpeed: true, access: "subscription",
       })),
@@ -35,6 +35,24 @@ function withoutGoFallbacks(): typeof policy {
     const last = task.fallback.at(-1);
     if (last && goRoles.has(last.role) && task.primary_requires_provider === undefined) task.fallback.pop();
     assert.ok(task.fallback.every(({ role }) => !goRoles.has(role)) || task.primary_requires_provider, `row ${task.row}`);
+  }
+  return copy;
+}
+
+/** Reverts the 2026-12-27.1 update: the Claude 5.6 IDs and the 15 rows it changed. */
+function beforeClaude56(current: typeof policy): typeof policy {
+  const copy = structuredClone(current);
+  copy.roles.sonnet!.model = "claude-sonnet-5-5";
+  copy.roles.opus!.model = "claude-opus-5-5";
+  const changed = [10, 12, 13, 16, 17, 18, 19, 20, 21, 26, 28, 30, 31, 35, 36];
+  for (const task of Object.values(copy.tasks)) {
+    if (!changed.includes(task.row)) continue;
+    assert.deepEqual(task.escalation[0], { role: "opus", effort: "medium" }, `row ${task.row}`);
+    task.escalation.shift();
+    // Rows 16 and 21 also swapped Sonnet and Sol at the same effort.
+    if (task.row === 16 || task.row === 21) {
+      [task.primary, task.fallback[0]] = [task.fallback[0]!, task.primary];
+    }
   }
   return copy;
 }
@@ -85,11 +103,11 @@ test("unknown categories stop before task shortcuts or catalog checks", () => {
   assert.deepEqual(decide({ ...unknown, manualSelection: true }).reasons, ["user_selected_route"]);
 });
 
-test("all 36 categories preserve their routing and follow-up decisions from 0.2.0", () => {
+test("apart from the Claude 5.6 update, all 36 categories preserve their decisions from 0.2.0", () => {
   assert.equal(Object.keys(policy.tasks).length, 36);
   // The 2026-12-18 Go fallbacks are appended last; without them every decision must match 0.2.0.
-  const incumbent = withoutGoFallbacks();
-  const withGo = catalog();
+  const incumbent = beforeClaude56(withoutGoFallbacks());
+  const withGo = catalog(incumbent);
   const withoutGo = { ...withGo, providers: withGo.providers.filter(({ provider }) => provider !== "opencode-go") };
   // Keep the decision metadata at the baseline version so the digest compares routing behavior.
   const baselineVersion = { ...incumbent, version: "2026-12-16.1" };
@@ -301,6 +319,41 @@ test("exploration falls back once on unavailability and escalates a failed check
     { action: "stop", reason: "fallback_used" });
   const escalation = nextAttempt(context, [primary], { kind: "quality_failure" });
   assert.equal(escalation.action, "escalate");
-  assert.equal(escalation.route?.role, "sol");
-  assert.equal(escalation.route?.effort, "high");
+  assert.deepEqual([escalation.route?.role, escalation.route?.effort], ["opus", "medium"]);
+  const withoutAnthropic = nextAttempt({ ...context, availability: { disabledUntil: { anthropic: now + 1 } } },
+    [primary], { kind: "quality_failure" });
+  assert.deepEqual([withoutAnthropic.route?.role, withoutAnthropic.route?.effort], ["sol", "high"]);
+});
+
+for (const [category, effort] of [["localized_fix", "low"], ["complex_refactoring", "high"]] as const) {
+  test(`${category} starts on Sonnet ${effort} and falls back to Sol ${effort} when Anthropic is unavailable`, () => {
+    const primary = decide({ category }).route!;
+    assert.deepEqual([primary.model, primary.effort, primary.source], ["claude-sonnet-5-6", effort, "primary"]);
+
+    const availability = { disabledUntil: { anthropic: now + 1 } };
+    const first = decide({ category }, catalog(), availability);
+    assert.deepEqual([first.route?.model, first.route?.effort, first.route?.source], ["gpt-6.2-sol", effort, "fallback"]);
+    assert.deepEqual(first.excluded, [{ role: "sonnet", reason: "provider_disabled" }]);
+    const context = { policy, request: { ...request, category }, catalog: catalog(), availability, now };
+    const next = nextAttempt(context, [primary], { kind: "unavailable" });
+    assert.equal(next.action, "fallback");
+    assert.deepEqual([next.route?.model, next.route?.effort], ["gpt-6.2-sol", effort]);
+  });
+}
+
+test("a failed feature check escalates to Opus Medium, or to Sol High when Opus is unavailable", () => {
+  const context = { policy, request: { ...request, category: "implement_feature" }, catalog: catalog(), now };
+  const primary = selectRoute(context).route!;
+  assert.deepEqual([primary.role, primary.effort], ["sol", "medium"]);
+  const escalation = nextAttempt(context, [primary], { kind: "quality_failure" });
+  assert.equal(escalation.action, "escalate");
+  assert.deepEqual([escalation.route?.model, escalation.route?.effort], ["claude-opus-5-6", "medium"]);
+
+  const snapshot = catalog();
+  for (const provider of snapshot.providers) {
+    provider.models = provider.models.filter(({ model }) => model !== "claude-opus-5-6");
+  }
+  const alternative = nextAttempt({ ...context, catalog: snapshot }, [primary], { kind: "quality_failure" });
+  assert.equal(alternative.action, "escalate");
+  assert.deepEqual([alternative.route?.model, alternative.route?.effort], ["gpt-6.2-sol", "high"]);
 });

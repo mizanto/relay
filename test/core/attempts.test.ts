@@ -167,6 +167,8 @@ test("a rejected route stays excluded even after a later started attempt", () =>
   const context = structuredClone(base);
   context.request.category = "implement_feature";
   const task = context.policy.tasks.implement_feature!;
+  // Only Sol High stays listed, so the rejected route is the sole escalation candidate.
+  task.escalation = task.escalation.filter(({ role }) => role === "sol");
   task.primary = task.escalation[0]!;
   const rejected = attempt(task.primary, "primary");
   const fallback = attempt(task.fallback[0]!, "fallback");
@@ -198,7 +200,7 @@ test("catalog refresh resumes the same escalation without consuming an attempt",
   const short = structuredClone(context.catalog!);
   const provider = short.providers.find(({ provider }) => provider === "anthropic")!;
   provider.coverage = "short";
-  provider.models = provider.models.filter(({ model }) => model !== "claude-sonnet-5-5");
+  provider.models = provider.models.filter(({ model }) => model !== "claude-sonnet-5-6");
   const snapshots = [
     { catalog: undefined, reason: "catalog_missing" },
     { catalog: { ...context.catalog!, observedAt: now - 7 * 86_400_000 }, reason: "catalog_stale" },
@@ -214,8 +216,11 @@ test("catalog refresh resumes the same escalation without consuming an attempt",
 });
 
 test("an unavailable model stays excluded at every effort, and an unavailable provider at every model", () => {
-  const task = policy.tasks.implement_feature!;
-  const context = { ...base, request: { ...base.request, category: "implement_feature", access: "write" as const } };
+  const context = structuredClone({ ...base,
+    request: { ...base.request, category: "implement_feature", access: "write" as const } });
+  // Without Opus in the list, the outcome depends only on whether Sol High is still eligible.
+  const task = context.policy.tasks.implement_feature!;
+  task.escalation = task.escalation.filter(({ role }) => role !== "opus");
   const primary = attempt(task.primary, "primary");
   const fallback = attempt(task.fallback[0]!, "fallback");
   assert.equal(task.escalation[0]?.role, "sol");
